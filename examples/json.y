@@ -346,6 +346,393 @@ fn parse_json(src: const u8[:], doc: JsonDoc&) -> bool, u8[>..] {
     return true, str("");
 }
 
+// --- Serde-style typed struct decoding via `const for` + `const if` ---
+//
+// Plain Goose structs decode without macros or `#[derive]`:
+//   - Fields without `= ...` are required (`const if !has_default<A>`).
+//   - Fields with `= ...` keep their declared defaults when omitted in JSON.
+//   - Strings decode into `const u8[:]` (zero-copy slice into `src` when unescaped),
+//     `u8[..C]` (inline fixed-cap buffer), or `u8[>..]` (owned growable buffer).
+//   - `from_json<T>(src)` returns `T, bool, u8[>..]` for plain structs;
+//     `from_json(src, out)` decodes in-place for `root struct` or loop reuse.
+
+fn unescape_json<B>(src: const u8[:], dst: B&) -> bool {
+    dst.clear();
+    var has_esc = false;
+    for c in src {
+        if c == '\\' { has_esc = true; break; }
+    }
+    if !has_esc {
+        const if !same<B, u8[>..]> {
+            guard src.len <= dst.cap else { return false; }
+        }
+        dst.append(src);
+        return true;
+    }
+    var i: i64 = 0;
+    while i < src.len {
+        let c = src[i];
+        if c != '\\' {
+            const if !same<B, u8[>..]> { guard dst.len < dst.cap else { return false; } }
+            dst.push(c);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        guard i < src.len else { return false; }
+        let e = src[i];
+        i += 1;
+        var out_c: u8 = 0;
+        if e == '"' || e == '\\' || e == '/' { out_c = e; }
+        else if e == 'b' { out_c = 8; }
+        else if e == 'f' { out_c = 12; }
+        else if e == 'n' { out_c = '\n'; }
+        else if e == 'r' { out_c = '\r'; }
+        else if e == 't' { out_c = '\t'; }
+        else if e == 'u' {
+            guard i + 4 <= src.len else { return false; }
+            var cp: i64 = 0;
+            for k in 4 {
+                let d = ascii::hex_value(src[i + k]);
+                guard d >= 0 else { return false; }
+                cp = cp * 16 + d;
+            }
+            i += 4;
+            if cp >= 0xD800 && cp < 0xDC00 && i + 6 <= src.len && src[i] == '\\' && src[i + 1] == 'u' {
+                var lo: i64 = 0;
+                for k in 4 {
+                    let d = ascii::hex_value(src[i + 2 + k]);
+                    guard d >= 0 else { return false; }
+                    lo = lo * 16 + d;
+                }
+                if lo >= 0xDC00 && lo < 0xE000 {
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    i += 6;
+                }
+            }
+            if cp < 128 {
+                out_c = cp as! u8;
+            } else {
+                var tmp: u8[>..] = [];
+                push_utf8(tmp, cp);
+                const if !same<B, u8[>..]> { guard dst.len + tmp.len <= dst.cap else { return false; } }
+                dst.append(tmp);
+                continue;
+            }
+        } else {
+            return false;
+        }
+        const if !same<B, u8[>..]> { guard dst.len < dst.cap else { return false; } }
+        dst.push(out_c);
+    }
+    return true;
+}
+
+fn default_or_zero<T>() -> T {
+    const if same<T, i64> || same<T, i32> || same<T, u32> || same<T, u64> || same<T, i16> || same<T, u16> || same<T, i8> || same<T, u8> {
+        return 0;
+    } else const if same<T, f64> || same<T, f32> {
+        return 0.0;
+    } else const if same<T, bool> {
+        return false;
+    } else const if same<T, const u8[:]> {
+        return "";
+    } else const if same<T, u8[>..]> {
+        var s: u8[>..] = [];
+        return s;
+    } else {
+        const for <C> in [8, 16, 24, 32, 48, 64, 128, 256] {
+            const if same<T, u8[..C]> {
+                var s: u8[..C] = "";
+                return s;
+            }
+        }
+        return T {
+            const for <N, A, U> in fields<T> {
+                const if !has_default<A> {
+                    A: default_or_zero<U>(),
+                }
+            },
+            ..
+        };
+    }
+}
+
+fn decode_val(src: const u8[:], v: const Json..&, out: i64&, err: u8[>..]&) -> bool {
+    match v { Int &n => { out = n.v; true }, _ => { err.append("expected integer"); false } }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: i32&, err: u8[>..]&) -> bool {
+    match v { Int &n => { out = n.v as! i32; true }, _ => { err.append("expected integer"); false } }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: u32&, err: u8[>..]&) -> bool {
+    match v {
+        Int &n => {
+            guard n.v >= 0 else { err.append("expected non-negative integer"); return false; }
+            out = n.v as! u32;
+            true
+        },
+        _ => { err.append("expected integer"); false },
+    }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: u64&, err: u8[>..]&) -> bool {
+    match v {
+        Int &n => {
+            guard n.v >= 0 else { err.append("expected non-negative integer"); return false; }
+            out = n.v as! u64;
+            true
+        },
+        _ => { err.append("expected integer"); false },
+    }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: f64&, err: u8[>..]&) -> bool {
+    match v {
+        Float &f => { out = f.v; true },
+        Int &n => { out = n.v; true },
+        _ => { err.append("expected number"); false },
+    }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: f32&, err: u8[>..]&) -> bool {
+    match v {
+        Float &f => { out = f.v as! f32; true },
+        Int &n => { out = (n.v as f64) as! f32; true },
+        _ => { err.append("expected number"); false },
+    }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: bool&, err: u8[>..]&) -> bool {
+    match v { Bool &b => { out = b.v; true }, _ => { err.append("expected boolean"); false } }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: u8[>..]&, err: u8[>..]&) -> bool {
+    match v {
+        Str &s => {
+            if unescape_json(src[s.start..s.start + s.len], out) { return true; }
+            err.append("invalid string escape");
+            false
+        },
+        _ => { err.append("expected string"); false },
+    }
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: (const u8[:])&, err: u8[>..]&) -> bool {
+    match v {
+        Str &s => {
+            let raw = src[s.start..s.start + s.len];
+            for c in raw {
+                if c == '\\' { err.append("escaped string cannot borrow as const u8[:]"); return false; }
+            }
+            out = raw;
+            true
+        },
+        _ => { err.append("expected string"); false },
+    }
+}
+
+fn decode_enum<E>(src: const u8[:], v: const Json..&, out: E&, err: u8[>..]&) -> bool {
+    match v {
+        Str &s => {
+            let raw = src[s.start..s.start + s.len];
+            const for <N, V> in variants<E> {
+                if raw == N { out = V; return true; }
+            }
+            err.append("unknown enum variant");
+            false
+        },
+        _ => { err.append("expected enum string"); false },
+    }
+}
+
+fn decode_array<T>(src: const u8[:], v: const Json..&, out: T[>..]&, err: u8[>..]&) -> bool {
+    match v {
+        Arr &a => {
+            out.clear();
+            var rev: const Json..&[>..] = [];
+            var cur = a.first;
+            while cur {
+                match cur {
+                    Elem &e => { rev.push(e.val); cur .= e.next; },
+                    _ => { err.append("corrupt array"); return false; },
+                }
+            }
+            var i: i64 = rev.len - 1;
+            while i >= 0 {
+                var elem = default_or_zero<T>();
+                if !decode_val(src, rev[i], elem, err) { return false; }
+                out.push(elem);
+                i -= 1;
+            }
+            true
+        },
+        _ => { err.append("expected array"); false },
+    }
+}
+
+fn decode_val(src: const u8[:], v: const Json..&, out: i64[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: i32[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: u32[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: u64[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: f64[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: f32[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: bool[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn decode_val(src: const u8[:], v: const Json..&, out: (const u8[:])[>..]&, err: u8[>..]&) -> bool {
+    match v {
+        Arr &a => {
+            out.clear();
+            var rev: const Json..&[>..] = [];
+            var cur = a.first;
+            while cur {
+                match cur {
+                    Elem &e => { rev.push(e.val); cur .= e.next; },
+                    _ => { err.append("corrupt array"); return false; },
+                }
+            }
+            var i: i64 = rev.len - 1;
+            while i >= 0 {
+                match rev[i] {
+                    Str &s => {
+                        let raw = src[s.start..s.start + s.len];
+                        for c in raw { if c == '\\' { err.append("escaped string in const u8[:] array"); return false; } }
+                        out.push(raw);
+                    },
+                    _ => { err.append("expected string element"); return false; },
+                }
+                i -= 1;
+            }
+            true
+        },
+        _ => { err.append("expected array"); false },
+    }
+}
+
+// Generic struct & inline-string decoder via compile-time `const for` + `const if`.
+fn decode_val<T>(src: const u8[:], v: const Json..&, out: T&, err: u8[>..]&) -> bool {
+    const for <C> in [8, 16, 24, 32, 48, 64, 128, 256] {
+        const if same<T, u8[..C]> {
+            match v {
+                Str &s => {
+                    if unescape_json(src[s.start..s.start + s.len], out) { return true; }
+                    err.append("string too long or invalid escape");
+                    return false;
+                },
+                _ => { err.append("expected string"); return false; },
+            }
+        }
+    }
+    match v {
+        Obj &o => {
+            var nfields: i64 = 0;
+            const for <N, A> in fields<T> { nfields += 1; }
+            var seen: bool[..64] = [];
+            for k in nfields { seen.push(false); }
+
+            var cur = o.first;
+            while cur {
+                match cur {
+                    Member &m => {
+                        let key = src[m.kstart..m.kstart + m.klen];
+                        var fi: i64 = 0;
+                        const for <N, A> in fields<T> {
+                            if key == N {
+                                if !decode_val(src, m.val, out.A, err) {
+                                    err.append(str(" (in field '", N, "')"));
+                                    return false;
+                                }
+                                seen[fi] = true;
+                            }
+                            fi += 1;
+                        }
+                        cur .= m.next;
+                    },
+                    _ => { err.append("corrupt object"); return false; },
+                }
+            }
+
+            var fi: i64 = 0;
+            const for <N, A> in fields<T> {
+                const if !has_default<A> {
+                    if !seen[fi] {
+                        err.append(str("missing required field '", N, "'"));
+                        return false;
+                    }
+                }
+                fi += 1;
+            }
+            true
+        },
+        _ => { err.append("expected object"); false },
+    }
+}
+
+fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
+    var doc = JsonDoc { .. };
+    let ok, perr = parse_json(src, doc);
+    guard ok && doc.roots.len == 1 else { return false, perr; }
+    var derr: u8[>..] = [];
+    if !decode_val(src, doc.roots[0], out, derr) {
+        return false, derr;
+    }
+    return true, str("");
+}
+
+fn from_json<T>(src: const u8[:]) -> T, bool, u8[>..] {
+    var out = default_or_zero<T>();
+    let ok, err = from_json(src, out);
+    return out, ok, err;
+}
+
+// --- Example domain structs for typed decoding smoke tests ---
+
+enum Side { Buy, Sell }
+fn decode_val(src: const u8[:], v: const Json..&, out: Side&, err: u8[>..]&) -> bool { decode_enum(src, v, out, err) }
+
+struct User {
+    uid: const u8[:] = "",
+    tier: u8[..16] = "free",
+    verified: bool = false,
+    score: f64,
+    email: u8[>..] = [],
+}
+
+struct Fill {
+    tx: i64,
+    fee: f64 = 0.0,
+    maker: bool = false,
+}
+fn decode_val(src: const u8[:], v: const Json..&, out: Fill[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+
+root struct Order {
+    symbol: const u8[:] = "",
+    side: Side = Side.Buy,
+    price: f64,
+    qty: f64,
+    user: User,
+    fills: Fill[>..] = [],
+    flags: i32[>..] = [],
+}
+
+fn run_serde_tests() {
+    // 1. Value-returning decode into a plain struct (zero-copy + inline + owned escaped string + defaulted field)
+    let u, uok, uerr = from_json<User>("{\"uid\":\"usr_001\",\"email\":\"a\\u0040b.com\",\"verified\":true,\"score\":98.5}");
+    assert(uok && uerr.len == 0);
+    assert(u.uid == "usr_001" && u.email == "a@b.com" && u.tier == "free" && u.verified && u.score == 98.5);
+
+    // 2. In-place decode into a `root struct` with nested struct, enum, struct array, and primitive array
+    let payload = "{\"symbol\":\"BTC-USD\",\"side\":\"Sell\",\"price\":95420.5,\"qty\":1.25,\"user\":{\"uid\":\"usr_001\",\"email\":\"a@b.com\",\"verified\":true,\"score\":98.5},\"fills\":[{\"tx\":101,\"fee\":0.0005,\"maker\":true},{\"tx\":102,\"fee\":0.0012}],\"flags\":[1,0,-5,42]}";
+    var ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
+    let ok, err = from_json(payload, ord);
+    assert(ok && err.len == 0);
+    assert(ord.symbol == "BTC-USD" && ord.side == Side.Sell && ord.price == 95420.5);
+    assert(ord.user.uid == "usr_001" && ord.user.tier == "free" && ord.user.score == 98.5);
+    assert(ord.fills.len == 2 && ord.fills[0].tx == 101 && ord.fills[1].tx == 102 && !ord.fills[1].maker);
+    assert(ord.flags.len == 4 && ord.flags[0] == 1 && ord.flags[2] == -5 && ord.flags[3] == 42);
+
+    // 3. Missing required fields and bad enum variants fail with clear messages
+    let bad_u, ok2, err2 = from_json<User>("{\"uid\":\"usr_002\"}");
+    assert(!ok2 && err2 == "missing required field 'score'");
+    var bad_ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
+    let ok3, err3 = from_json("{\"price\":1.0,\"qty\":2.0,\"user\":{\"score\":1.0},\"fills\":[{\"fee\":0.1}]}", bad_ord);
+    assert(!ok3 && err3 == "missing required field 'tx' (in field 'fills')");
+    let ok4, err4 = from_json("{\"side\":\"Hold\",\"price\":1.0,\"qty\":2.0,\"user\":{\"score\":1.0}}", bad_ord);
+    assert(!ok4 && err4 == "unknown enum variant (in field 'side')");
+}
+
 fn main() {
     let argv = args();
     if argv.len >= 3 && (argv[1] == "--bench" || argv[1] == "--walk") {
@@ -413,6 +800,10 @@ fn main() {
     var bad_doc = JsonDoc { .. };
     let ok2, err2 = parse_json("{\"a\": [1, 2,]}", bad_doc);
     assert(!ok2);
+
+    // Typed serde-style struct decoding tests
+    run_serde_tests();
+
     print("json smoke tests passed! nodes=", doc.nodes.len, " bytes=", bytes_of(doc.nodes).len,
           " checksum=", chk, " err=", err2);
 }
