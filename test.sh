@@ -2,6 +2,8 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DIR"
+
 if [ -n "${GOOSE_BIN:-}" ]; then
     GOOSE="$GOOSE_BIN"
 elif [ -x "/home/a/repo/github.com/aardappel/goose/build/goose" ]; then
@@ -11,39 +13,71 @@ else
 fi
 
 echo "==> Checking formatting"
-"$GOOSE" format --check "$DIR/gooseyacc.goose" "$DIR/types.goose" "$DIR/reader.goose" "$DIR/lalr.goose" "$DIR/emit.goose" "$DIR/scan.goose" "$DIR/pull.goose"
+"$GOOSE" format --check gooseyacc.goose types.goose reader.goose lalr.goose emit.goose scan.goose pull.goose
 
 echo "==> Building gooseyacc"
-"$GOOSE" build -o "$DIR/gooseyacc" "$DIR/gooseyacc.goose"
+"$GOOSE" build -o gooseyacc gooseyacc.goose
 
-mkdir -p "$DIR/out"
+mkdir -p out
 
-run_case() {
+run_example() {
     local name="$1"
     local prefix="$2"
     shift 2
-    local yfile="$DIR/examples/${name}.y"
-    local out_file="$DIR/out/${name}.goose"
-    local out_v="$DIR/out/${name}.output"
+    local yfile="examples/${name}.y"
+    local out_file="out/${name}.goose"
+    local out_v="out/${name}.output"
 
-    echo "==> Testing $name (-p $prefix $*)"
-    "$DIR/gooseyacc" "$@" -p "$prefix" -o "$out_file" -v "$out_v" "$yfile"
+    echo "==> Testing example $name (-p $prefix $*)"
+    ./gooseyacc "$@" -p "$prefix" -o "$out_file" -v "$out_v" "$yfile"
     grep -q "0 shift/reduce, 0 reduce/reduce conflicts reported" "$out_v"
     "$GOOSE" check "$out_file"
     "$GOOSE" "$out_file"
 }
 
-run_case calc yy
-run_case ast sql
-run_case features feat
-run_case json js -pull
-grep -q "0 LL(1) conflicts" "$DIR/out/json.output"
+run_contrib() {
+    local pkg="$1"
+    local prefix="$2"
+    local ybase="$3"
+    shift 3
+    local dir="contrib/gooseyacc-${pkg}"
+    local yfile="${dir}/${ybase}.y"
+    local pkg_file="${dir}/gooseyacc_${pkg}.goose"
+    local cli_file="${dir}/cli.goose"
+    local out_v="out/${pkg}.output"
 
-echo "==> Testing pg (-p pg)"
-"$DIR/gooseyacc" -p pg -o "$DIR/out/pg.goose" -v "$DIR/out/pg.output" "$DIR/examples/pg.y"
-grep -q "0 shift/reduce, 0 reduce/reduce conflicts reported" "$DIR/out/pg.output"
-"$GOOSE" check --stats "$DIR/out/pg.goose"
-"$GOOSE" build --stack-reserve 64M -o "$DIR/out/pg_smoke" "$DIR/out/pg.goose"
-"$DIR/out/pg_smoke"
+    echo "==> Generating & testing package gooseyacc_${pkg} (-p $prefix $*)"
+    ./gooseyacc -l "$@" -p "$prefix" -o "$pkg_file" -v "$out_v" "$yfile"
+    grep -q "0 shift/reduce, 0 reduce/reduce conflicts reported" "$out_v"
+    "$GOOSE" check "$cli_file"
+    if [ "$pkg" = "pgsql" ]; then
+        "$GOOSE" check --stats "$cli_file"
+        "$GOOSE" build --stack-reserve 64M -o out/pg_smoke "$cli_file"
+        ./out/pg_smoke
+    else
+        "$GOOSE" "$cli_file"
+    fi
+}
+
+run_example calc     yy
+run_example ast      sql
+run_example features feat
+
+run_contrib json     js   json     -pull
+grep -q "0 LL(1) conflicts" out/json.output
+run_contrib json5    j5   json5
+run_contrib jmespath jm   jmespath
+run_contrib toml     tm   toml
+run_contrib graphql  gql  graphql
+run_contrib wat      wt   wat      -pull
+grep -q "0 LL(1) conflicts" out/wat.output
+run_contrib lua      lua  lua
+run_contrib c        c    c
+run_contrib pgsql    pg   pg
+
+echo "==> Testing all 9 contrib packages imported together"
+"$GOOSE" check contrib/test_packages.goose
+"$GOOSE" build --stack-reserve 64M -o out/test_packages contrib/test_packages.goose
+./out/test_packages
 
 echo "==> All tests passed!"

@@ -565,7 +565,8 @@ fn emit_pull_cursor(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cf
             outs.out.append("};\n    }\n");
         }
 
-        // 3. Any remaining non-container, non-single-leaf productions
+        // 3. Any remaining non-container, non-single-leaf productions (defer empty fallback to the end)
+        var has_empty = false;
         for i in 0..cnt {
             let pid = a.pres_data[off + i];
             if absorbed[pid] { continue; }
@@ -578,7 +579,7 @@ fn emit_pull_cursor(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cf
             if is_cont { continue; }
 
             if rlen == 0 {
-                outs.out.append("    return true;\n");
+                has_empty = true;
                 continue;
             }
             prod_first_set(a, bs, g, pid, cur);
@@ -611,10 +612,14 @@ fn emit_pull_cursor(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cf
             outs.out.append("        return true;\n    }\n");
         }
 
-        outs.out.append("    ");
-        cfg.emit_prefix(outs.out);
-        format(outs.out, "_pull_fail(p, \"expected ", ntname, "\");\n");
-        outs.out.append("    return false;\n}\n\n");
+        if has_empty {
+            outs.out.append("    return true;\n}\n\n");
+        } else {
+            outs.out.append("    ");
+            cfg.emit_prefix(outs.out);
+            format(outs.out, "_pull_fail(p, \"expected ", ntname, "\");\n");
+            outs.out.append("    return false;\n}\n\n");
+        }
     }
 
     if cfg.has_v {

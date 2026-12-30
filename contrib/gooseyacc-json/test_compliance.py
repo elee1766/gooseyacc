@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Validate gooseyacc's examples/json.y (LALR and -pull) against nst/JSONTestSuite.
+"""Validate gooseyacc-json (LALR and -pull) against nst/JSONTestSuite.
 
 Usage:
-    ./scripts/test_json_suite.py [/path/to/JSONTestSuite]
+    ./contrib/gooseyacc-json/test_compliance.py [/path/to/JSONTestSuite]
 """
 import glob
 import os
@@ -11,7 +11,8 @@ import sys
 
 
 def main() -> int:
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pkg_dir = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.dirname(os.path.dirname(pkg_dir))
     suite_dir = sys.argv[1] if len(sys.argv) > 1 else "/tmp/JSONTestSuite"
     parsing_dir = os.path.join(suite_dir, "test_parsing")
     if not os.path.isdir(parsing_dir):
@@ -26,15 +27,16 @@ def main() -> int:
     out_dir = os.path.join(repo_root, "out")
     os.makedirs(out_dir, exist_ok=True)
     gy_bin = os.path.join(repo_root, "gooseyacc")
-    json_goose = os.path.join(out_dir, "json.goose")
-    json_out = os.path.join(out_dir, "json.output")
+    pkg_goose = os.path.join(pkg_dir, "gooseyacc_json.goose")
     json_bin = os.path.join(out_dir, "json")
 
-    if not os.path.isfile(gy_bin):
-        subprocess.run([goose, "build", "-o", gy_bin, os.path.join(repo_root, "gooseyacc.goose")], check=True)
-    subprocess.run([gy_bin, "-pull", "-p", "js", "-o", json_goose, "-v", json_out,
-                    os.path.join(repo_root, "examples", "json.y")], check=True)
-    subprocess.run([goose, "build", "--cc", "clang", "-O2", "-o", json_bin, json_goose], check=True)
+    if not os.path.isfile(pkg_goose):
+        if not os.path.isfile(gy_bin):
+            subprocess.run([goose, "build", "-o", gy_bin, os.path.join(repo_root, "gooseyacc.goose")], check=True)
+        subprocess.run([gy_bin, "-l", "-pull", "-p", "js", "-o", "contrib/gooseyacc-json/gooseyacc_json.goose",
+                        "contrib/gooseyacc-json/json.y"], cwd=repo_root, check=True)
+    subprocess.run([goose, "build", "--cc", "clang", "-O2", "-o", json_bin,
+                    os.path.join(pkg_dir, "cli.goose")], check=True)
 
     files = sorted(glob.glob(os.path.join(parsing_dir, "*.json")))
     print(f"Running {len(files)} nst/JSONTestSuite test_parsing cases...")

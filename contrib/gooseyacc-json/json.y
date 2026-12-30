@@ -1,6 +1,6 @@
 %{
+namespace gooseyacc_json;
 import std;
-import os;
 
 // Variable-mode JSON DOM stored in a single contiguous grow-only data stack.
 // Every child link is a 4-byte self-relative offset (`const Json..&<u32>`),
@@ -868,6 +868,14 @@ fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
     return true, str("");
 }
 
+fn validate_pull(src: const u8[:]) -> bool {
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    js_scan_build(src, cls);
+    var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+    return js_skip_doc(p) && js_pull_finish(p);
+}
+
 // 1-pass zero-DOM typed JSON decoder (returns plain structs by value, serde style).
 fn from_json<T>(src: const u8[:]) -> T, bool, u8[>..] {
     var out = default_or_zero<T>();
@@ -885,185 +893,3 @@ fn from_json<T>(src: const u8[:]) -> T, bool, u8[>..] {
     return out, true, str("");
 }
 
-// --- Example domain structs for typed decoding smoke tests ---
-
-enum Side { Buy, Sell }
-fn decode_val(src: const u8[:], v: const Json..&, out: Side&, err: u8[>..]&) -> bool { decode_enum(src, v, out, err) }
-fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: Side&, err: u8[>..]&) -> bool { pull_enum(src, p, out, err) }
-
-struct User {
-    uid: const u8[:] = "",
-    tier: u8[..16] = "free",
-    verified: bool = false,
-    score: f64,
-    email: u8[>..] = [],
-}
-
-struct Fill {
-    tx: i64,
-    fee: f64 = 0.0,
-    maker: bool = false,
-}
-fn decode_val(src: const u8[:], v: const Json..&, out: Fill[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
-fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: Fill[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
-
-root struct Order {
-    symbol: const u8[:] = "",
-    side: Side = Side.Buy,
-    price: f64,
-    qty: f64,
-    user: User,
-    fills: Fill[>..] = [],
-    flags: i32[>..] = [],
-}
-
-fn run_serde_tests() {
-    // 1. 1-pass zero-DOM value-returning decode (including unknown nested field skipped via js_skip_value!)
-    let u, uok, uerr = from_json<User>("{\"uid\":\"usr_001\",\"extra\":{\"nested\":[1,true,null]},\"email\":\"a\\u0040b.com\",\"verified\":true,\"score\":98.5}");
-    assert(uok && uerr.len == 0);
-    assert(u.uid == "usr_001" && u.email == "a@b.com" && u.tier == "free" && u.verified && u.score == 98.5);
-
-    // 2. 1-pass zero-DOM in-place decode into `root struct` (nested struct, enum, struct array, primitive array)
-    let payload = "{\"symbol\":\"BTC-USD\",\"side\":\"Sell\",\"price\":95420.5,\"qty\":1.25,\"user\":{\"uid\":\"usr_001\",\"email\":\"a@b.com\",\"verified\":true,\"score\":98.5},\"fills\":[{\"tx\":101,\"fee\":0.0005,\"maker\":true},{\"tx\":102,\"fee\":0.0012}],\"flags\":[1,0,-5,42]}";
-    var ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
-    let ok, err = from_json(payload, ord);
-    assert(ok && err.len == 0);
-    assert(ord.symbol == "BTC-USD" && ord.side == Side.Sell && ord.price == 95420.5);
-    assert(ord.user.uid == "usr_001" && ord.user.tier == "free" && ord.user.score == 98.5);
-    assert(ord.fills.len == 2 && ord.fills[0].tx == 101 && ord.fills[1].tx == 102 && !ord.fills[1].maker);
-    assert(ord.flags.len == 4 && ord.flags[0] == 1 && ord.flags[2] == -5 && ord.flags[3] == 42);
-
-    // 3. Also verify LALR DOM -> `from_dom` produces identical results
-    var doc = JsonDoc { .. };
-    let dok, _ = parse_json(payload, doc);
-    assert(dok);
-    var ord_dom = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
-    let dmok, dmerr = from_dom(payload, doc, ord_dom);
-    assert(dmok && dmerr.len == 0 && ord_dom.symbol == ord.symbol && ord_dom.fills.len == 2 && ord_dom.flags.len == 4);
-
-    // 4. Missing required fields, bad enum variants, and trailing input fail cleanly
-    let bad_u, ok2, err2 = from_json<User>("{\"uid\":\"usr_002\"}");
-    assert(!ok2 && err2 == "missing required field 'score'");
-    var bad_ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
-    let ok3, err3 = from_json("{\"price\":1.0,\"qty\":2.0,\"user\":{\"score\":1.0},\"fills\":[{\"fee\":0.1}]}", bad_ord);
-    assert(!ok3 && err3 == "missing required field 'tx' (in field 'fills')");
-    let ok4, err4 = from_json("{\"side\":\"Hold\",\"price\":1.0,\"qty\":2.0,\"user\":{\"score\":1.0}}", bad_ord);
-    assert(!ok4 && err4 == "unknown enum variant (in field 'side')");
-}
-
-fn main() {
-    let argv = args();
-    if argv.len >= 3 && (argv[1] == "--validate" || argv[1] == "--validate-pull") {
-        var src: u8[>..] = [];
-        guard read_file(argv[2], src) else {
-            write_stderr("cannot read json file\n");
-            exit(2);
-        }
-        if argv[1] == "--validate" {
-            var doc = JsonDoc { .. };
-            let ok, _ = parse_json(src, doc);
-            exit(if ok && doc.roots.len == 1 { 0 } else { 1 });
-        } else {
-            var cls: u8[>..] = [];
-            cls.resize(src.len, 0);
-            js_scan_build(src, cls);
-            var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
-            let ok = js_skip_doc(p) && js_pull_finish(p);
-            exit(if ok { 0 } else { 1 });
-        }
-    }
-    if argv.len >= 3 && (argv[1] == "--bench" || argv[1] == "--walk") {
-        let do_walk = argv[1] == "--walk";
-        var src: u8[>..] = [];
-        guard read_file(argv[2], src) else {
-            write_stderr("cannot read json file\n");
-            exit(1);
-        }
-        var iters: i64 = 100;
-        if argv.len >= 4 {
-            let v, ok = parse_int(argv[3]);
-            if ok { iters = v; }
-        }
-        // Warmup + verify
-        var wdoc = JsonDoc { .. };
-        let wok, werr = parse_json(src, wdoc);
-        if !wok {
-            write_stderr(str("parse failed: ", werr, "\n"));
-            exit(1);
-        }
-        let dom_bytes = bytes_of(wdoc.nodes).len;
-        let dom_nodes = wdoc.nodes.len;
-
-        let t0 = clock_ns();
-        var total_nodes: i64 = 0;
-        var checksum: u64 = 0;
-        for r in iters {
-            var cls: u8[>..] = [];
-            cls.resize(src.len, 0);
-            js_scan_build(src, cls);
-            var doc = JsonDoc { .. };
-            var l = JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
-            let rc = js_parse(l, doc);
-            assert(rc == 0 && !l.had_err);
-            total_nodes += doc.nodes.len;
-            if do_walk && doc.roots.len > 0 {
-                checksum += walk_json(doc.roots[0]);
-            }
-        }
-        let dt_ns = clock_ns() - t0;
-        let dt_ms = dt_ns / 1000000.0;
-        let total_mb = (src.len * iters) / (1024.0 * 1024.0);
-        print("gooseyacc_json: iters=", iters, " nodes=", dom_nodes,
-              " dom_bytes=", dom_bytes, " B/node=", (dom_bytes as f64) / dom_nodes,
-              " checksum=", checksum, " time_ms=", dt_ms,
-              " MB/s=", (total_mb * 1000.0) / dt_ms);
-        return;
-    }
-
-    // Smoke tests
-    let sample = "{\"name\":\"gooseyacc\",\"version\":2026,\"pi\":3.14159,\"ok\":true,\"none\":null,\"tags\":[\"lalr\",\"fast\",\"escaped\\n\\\"ok\\\"\",\"\\u0041\"],\"nested\":{\"a\":[1,-2,0,123456789],\"empty_obj\":{},\"empty_arr\":[]}}";
-    var doc = JsonDoc { .. };
-    let ok, err = parse_json(sample, doc);
-    assert(ok);
-    assert(doc.roots.len == 1);
-    let chk = walk_json(doc.roots[0]);
-
-    // Verified zero-copy to_bytes -> from_bytes round-trip + tamper rejection
-    var img: u8[>..] = doc.nodes.to_bytes();
-    var loaded, lok = from_bytes<Json..[>..]>(img);
-    assert(lok && loaded.len == doc.nodes.len);
-    img[img.len - 2] = img[img.len - 2] ^ 0x7F;
-    var bad, bok = from_bytes<Json..[>..]>(img);
-    assert(!bok && bad.len == 0);
-
-    // Invalid JSON must be rejected (including tricky RFC 8259 / JSONTestSuite edge cases)
-    var bad_doc = JsonDoc { .. };
-    let ok2, err2 = parse_json("{\"a\": [1, 2,]}", bad_doc);
-    assert(!ok2);
-    for bad_case in ["", "01", "-01", "1.", ".5", "1e", "\"a\nb\"", "\"a\tb\"", "{\"a\":1", "[1,2", "\xEF\xBB\xBF{}", "1 2"] {
-        var d = JsonDoc { .. };
-        let ok_l, _ = parse_json(bad_case, d);
-        assert(!ok_l);
-        var cls: u8[>..] = [];
-        cls.resize(bad_case.len, 0);
-        js_scan_build(bad_case, cls);
-        var p = JsPull<JsonLexer> { lex: JsonLexer { src: bad_case, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
-        assert(!(js_skip_doc(p) && js_pull_finish(p)));
-    }
-    for good_case in ["null", "true", "false", "0", "-0", "1e-400", "1e500", "\"\\uD83D\\uDE00\"", "[[[]]]"] {
-        var d = JsonDoc { .. };
-        let ok_l, _ = parse_json(good_case, d);
-        assert(ok_l);
-        var cls: u8[>..] = [];
-        cls.resize(good_case.len, 0);
-        js_scan_build(good_case, cls);
-        var p = JsPull<JsonLexer> { lex: JsonLexer { src: good_case, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
-        assert(js_skip_doc(p) && js_pull_finish(p));
-    }
-
-    // Typed serde-style struct decoding tests
-    run_serde_tests();
-
-    print("json smoke tests passed! nodes=", doc.nodes.len, " bytes=", bytes_of(doc.nodes).len,
-          " checksum=", chk, " err=", err2);
-}

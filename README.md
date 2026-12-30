@@ -5,7 +5,7 @@ A `goyacc`-style LALR(1) parser generator written in [Goose](https://aardappel.g
 ## Features
 
 - **Standard Yacc grammar syntax**: `%token`, `%type`, `%left` / `%right` / `%nonassoc`, `%prec`, `%start`, `%union`, `%error` custom error messages, `%scan` SIMD byte-class scanners, mid-rule actions, and error recovery (`error` token).
-- **1-pass LL(1) pull cursor backend (`-pull`)**: automatically detects left-recursive list nonterminals (`list: item | list sep item`) and delimited container rules (`'{' members '}'`, `'[' elements ']'`), checks LL(1) `FIRST`-set disjointness, and emits zero-DOM `<p>_each_<list>` iterators and `<p>_skip_<nt>` subtree skippers alongside the LALR(1) driver — pairing directly with Goose `const for` typed struct decoding.
+- **1-pass LL(1) pull cursor backend (`-pull`)**: automatically detects left-recursive list nonterminals (`list: item | list sep item`) and delimited container rules (`'{' members '}'`, `'[' elements ']'`, `'(' list_items ')'`), checks LL(1) `FIRST`-set disjointness, and emits zero-DOM `<p>_each_<list>` iterators and `<p>_skip_<nt>` subtree skippers alongside the LALR(1) driver — pairing directly with Goose `const for` typed struct decoding.
 - **SIMD byte-class scanner generator (`%scan`)**: emits a multi-versioned `simd for` classifier (`<p>_scan_build`, AVX2/AVX-512 auto-dispatched) plus check-free 8-byte SWAR + `ctz` `<p>_find_<class>` and `<p>_skip_<class>` helpers.
 - **Typed Goose `enum` semantic values**: `%union` maps directly to a Goose `enum <Prefix>Sym` with automatic `Empty` variant and `inline fn <prefix>_as_<Variant>` payload accessors.
 - **Native Goose memory-model support**:
@@ -21,14 +21,14 @@ A `goyacc`-style LALR(1) parser generator written in [Goose](https://aardappel.g
 
 ## Build & Usage
 
-Requires Goose (`v2026.6+`; `examples/pg.y`'s `par for` / `simd for` modes use Goose `v2026.7+`).
+Requires Goose (`v2026.6+`; `contrib/gooseyacc-pgsql/`'s `par for` / `simd for` modes use Goose `v2026.7+`).
 
 ```sh
 goose build -o gooseyacc gooseyacc.goose
 ./gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] input.y
 ```
 
-Run the test suite (including `calc`, `ast`, `features`, and the 294-rule / 542-state PostgreSQL grammar):
+Run the test suite (checks formatting, regenerates all 9 contrib Goose packages, verifies 0 conflicts, runs every package's `cli.goose` smoke tests, and verifies all 9 packages import together):
 
 ```sh
 chmod +x test.sh
@@ -40,18 +40,34 @@ chmod +x test.sh
 - [`examples/calc.y`](examples/calc.y) — expression calculator with precedence and expected-token error messages.
 - [`examples/ast.y`](examples/ast.y) — variable-mode AST arena (`Expr..[>..]`).
 - [`examples/features.y`](examples/features.y) — mid-rule actions, `%nonassoc`, custom `%error`, and error recovery.
-- [`examples/json.y`](examples/json.y) — RFC 8259 JSON grammar (16 rules, 27 LALR states, 0 LALR conflicts, 0 LL(1) conflicts; verified 95/95 `y_*`, 188/188 `n_*`, 0 crashes against [`nst/JSONTestSuite`](https://github.com/nst/JSONTestSuite) via [`scripts/test_json_suite.py`](scripts/test_json_suite.py)) showcasing **both** backends from one `.y` spec: a compact self-relative LALR DOM (`Json..[>..]`, ~10.4 B/node, `to_bytes()` / `from_bytes<Json..[>..]>` verified) and a zero-DOM 1-pass `-pull` + `%scan` (`simd for`) + `const for` serde-style struct/enum decoder (`from_json<T>`).
-- [`examples/pg.y`](examples/pg.y) — zero-conflict PostgreSQL SQL grammar (169 terminals, 83 nonterminals, 294 rules, 542 LALR(1) states) with `const Expr..&<u32>` self-relative AST links, `checkfree` keyword lookup and AST walker, `to_bytes()` / `from_bytes<Expr..[>..]>` verified serialization, `thread_fn` multi-core parsing (`--par`), and `par for` AST walking (`--parwalk`).
 
-### Running the PostgreSQL example
+## Contrib Goose Packages & Compliance Suites
+
+Each directory under [`contrib/`](contrib/README.md) ships a pre-compiled, directly importable Goose package (`gooseyacc_<name>.goose` with `namespace gooseyacc_<name>;`), its `.y` source, a `cli.goose` driver, and a `test_compliance.py` harness (see [`contrib/test_packages.goose`](contrib/test_packages.goose) for an example importing all 9 together):
+
+```goose
+import gooseyacc_json from "./contrib/gooseyacc-json";
+import gooseyacc_toml from "./contrib/gooseyacc-toml";
+```
+
+- [`contrib/gooseyacc-json/`](contrib/gooseyacc-json/) (`gooseyacc_json`) — RFC 8259 JSON (LALR DOM + `-pull` + `%scan` + `const for` serde-style struct decoder) — **318/318** on `nst/JSONTestSuite`
+- [`contrib/gooseyacc-toml/`](contrib/gooseyacc-toml/) (`gooseyacc_toml`) — TOML v1.0.0 with full table tree & tagged JSON oracle — **717/717** on `toml-lang/toml-test`
+- [`contrib/gooseyacc-json5/`](contrib/gooseyacc-json5/) (`gooseyacc_json5`) — JSON5 v1.0.0 — **112/112** on `json5/json5-tests`
+- [`contrib/gooseyacc-jmespath/`](contrib/gooseyacc-jmespath/) (`gooseyacc_jmespath`) — JMESPath query language — **892/892** on `jmespath/jmespath.test`
+- [`contrib/gooseyacc-graphql/`](contrib/gooseyacc-graphql/) (`gooseyacc_graphql`) — GraphQL Executable + SDL + Extensions — **66/66** on `graphql/graphql-js`
+- [`contrib/gooseyacc-wat/`](contrib/gooseyacc-wat/) (`gooseyacc_wat`) — WebAssembly Text Format 3.0 (LALR + `-pull` + `%scan`) — **260/260** on `WebAssembly/spec` `test/core`
+- [`contrib/gooseyacc-lua/`](contrib/gooseyacc-lua/) (`gooseyacc_lua`) — Lua 5.4 — **33/33** official PUC-Rio `testes/*.lua` + **15/15** invalid
+- [`contrib/gooseyacc-c/`](contrib/gooseyacc-c/) (`gooseyacc_c`) — ANSI C99/C11 with scoped `typedef` lexer feedback — **220/220** on `c-testsuite/c-testsuite` + **10/10** invalid
+- [`contrib/gooseyacc-pgsql/`](contrib/gooseyacc-pgsql/) (`gooseyacc_pgsql`) — PostgreSQL SQL subset (294 rules, 542 LALR states, self-relative AST, `thread_fn`, `par for`) — **12/12** builtin queries + `libpg_query` subset probe
+
+### Running the PostgreSQL benchmark
 
 ```sh
-./gooseyacc -p pg -o out/pg.goose -v out/pg.output examples/pg.y
-goose build --cc clang -O2 --stack-reserve 64M -o out/pg out/pg.goose
+goose build --cc clang -O2 --stack-reserve 64M -o out/pg contrib/gooseyacc-pgsql/cli.goose
 
-./out/pg                                          # smoke tests + from_bytes verification
-./out/pg --bench examples/queries.sql 5000        # 60,000 queries parse-only
-./out/pg --walk examples/queries.sql 5000 4       # 60,000 queries + 4x AST walk
-./out/pg --parwalk examples/queries.sql 5000 16   # 60,000 live ASTs + par for walk + from_bytes cache
-./out/pg --par examples/queries.sql 50000 24 0    # 600,000 queries across 24 worker threads
+./out/pg                                                        # smoke tests + from_bytes verification
+./out/pg --bench contrib/gooseyacc-pgsql/queries.sql 5000       # 60,000 queries parse-only
+./out/pg --walk contrib/gooseyacc-pgsql/queries.sql 5000 4      # 60,000 queries + 4x AST walk
+./out/pg --parwalk contrib/gooseyacc-pgsql/queries.sql 5000 16  # 60,000 live ASTs + par for walk + from_bytes cache
+./out/pg --par contrib/gooseyacc-pgsql/queries.sql 50000 24 0   # 600,000 queries across 24 worker threads
 ```
