@@ -5,9 +5,11 @@ import .types;
 import .reader;
 import .lalr;
 import .emit;
+import .scan;
+import .pull;
 
 fn usage() {
-    write_stderr("usage: gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] input.y\n");
+    write_stderr("usage: gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] input.y\n");
     exit(1);
 }
 
@@ -45,6 +47,9 @@ fn parse_cli(cfg: Config&) {
             i += 2;
         } else if a == "-l" {
             cfg.no_lines = true;
+            i += 1;
+        } else if a == "-pull" || a == "--pull" {
+            cfg.emit_pull = true;
             i += 1;
         } else if a == "-h" || a == "--help" {
             usage();
@@ -96,6 +101,10 @@ fn main() {
     emit_packed_tables(auto, gram, cfg, outs);
     emit_opt_summary(auto, cfg, outs);
     emit_other_tables(auto, pool, gram, cfg, outs);
+    emit_scan_module(pool, gram, cfg, outs);
+    if cfg.emit_pull {
+        emit_pull_cursor(auto, bs, pool, gram, cfg, outs);
+    }
 
     guard write_file(cfg.out_path, outs.out) else {
         write_stderr(str("error writing ", cfg.out_path, "\n"));

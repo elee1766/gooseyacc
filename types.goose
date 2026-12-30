@@ -46,6 +46,7 @@ enum GramTok {
     Union,
     Error,
     Init,
+    Scan,
     Char { c: u8 },
 }
 
@@ -129,13 +130,14 @@ fn union_into(bs: BitSets&, dst: i32, src: i32) -> bool {
 // --- CLI configuration and output buffers -----------------------------------
 
 root struct Config {
-    out_path: u8[>..] = [],
-    v_path:   u8[>..] = [],
-    prefix:   u8[>..] = [],
-    infile:   u8[>..] = [],
-    cmdline:  u8[>..] = [],
-    no_lines: bool    = false,
-    has_v:    bool    = true,
+    out_path:  u8[>..] = [],
+    v_path:    u8[>..] = [],
+    prefix:    u8[>..] = [],
+    infile:    u8[>..] = [],
+    cmdline:   u8[>..] = [],
+    no_lines:  bool    = false,
+    has_v:     bool    = true,
+    emit_pull: bool    = false,
 }
 
 fn emit_prefix(cfg: Config&, dst: u8[>..]&) {
@@ -211,6 +213,18 @@ struct ErrorDecl {
     msg:     StrSpan,
 }
 
+struct ScanRange {
+    lo: u8,
+    hi: u8,
+}
+
+struct ScanClass {
+    name: StrSpan,
+    off:  i32,
+    len:  i32,
+    bit:  u8,
+}
+
 root struct Grammar {
     // 1-indexed (index 0 unused) to match Yacc internal numbering
     tokens: Token[>..]   = [],
@@ -229,6 +243,9 @@ root struct Grammar {
     // Custom %error declarations
     err_toks:  StrSpan[>..]   = [],
     err_decls: ErrorDecl[>..] = [],
+    // %scan SIMD byte-class declarations
+    scan_ranges:  ScanRange[>..] = [],
+    scan_classes: ScanClass[>..] = [],
 
     start_sym:     i32  = 0,
     extval:        i32  = 0,

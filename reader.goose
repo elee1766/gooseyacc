@@ -153,6 +153,7 @@ fn lookup_directive(w: const u8[:]) -> GramTok, bool {
     if w == "union" || w == "struct" { return GramTok.Union, true; }
     if w == "error" { return GramTok.Error, true; }
     if w == "init" { return GramTok.Init, true; }
+    if w == "scan" { return GramTok.Scan, true; }
     return GramTok.Eof, false;
 }
 
@@ -376,6 +377,91 @@ fn emit_sym_accessor(dst: u8[>..]&, cfg: Config&, vname: const u8[:]) {
     dst.append(": expected ");
     cfg.emit_sym_type(dst);
     format(dst, ".", vname, "\"),\n    }\n}\n\n");
+}
+
+fn parse_scan_byte(r: Reader&, g: Grammar&, cfg: Config&) -> i32 {
+    var c = r.next_byte();
+    while c == ' ' || c == '\t' || c == '\r' {
+        c = r.next_byte();
+    }
+    if c == '\'' {
+        var lit: u8[>..] = [];
+        lit.push('\'');
+        loop {
+            c = r.next_byte();
+            guard c >= 0 && c != '\n' else { r.fail(g, cfg, "unterminated char in %scan"); return 0; }
+            if c == '\\' {
+                lit.push('\\');
+                c = r.next_byte();
+                guard c >= 0 else { r.fail(g, cfg, "EOF in %scan escape"); return 0; }
+                lit.push(c as! u8);
+            } else if c == '\'' {
+                lit.push('\'');
+                break;
+            } else {
+                lit.push(c as! u8);
+            }
+        }
+        return r.parse_char_literal(g, cfg, lit);
+    }
+    if is_digit(c) {
+        var v: i32 = c - '0';
+        loop {
+            c = r.next_byte();
+            if !is_digit(c) { break; }
+            v = v * 10 + (c - '0');
+        }
+        if c >= 0 { r.unread(); }
+        guard v >= 0 && v <= 255 else { r.fail(g, cfg, "%scan byte value out of 0..255 range"); return 0; }
+        return v;
+    }
+    r.fail(g, cfg, "expected byte literal or char in %scan");
+    return 0;
+}
+
+fn parse_scan_decl(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&) {
+    guard g.scan_classes.len < 8 else {
+        r.fail(g, cfg, "at most 8 %scan classes are supported");
+        return;
+    }
+    match r.next_token(pool, g, cfg) {
+        Ident => {},
+        _ => { r.fail(g, cfg, "expected class name after %scan"); return; },
+    }
+    let cname = pool.add(r.tok_text);
+    let eq_tok = r.next_token(pool, g, cfg);
+    guard is_char(eq_tok, '=') else {
+        r.fail(g, cfg, "expected '=' after %scan class name");
+        return;
+    }
+    let off = g.scan_ranges.len as! i32;
+    loop {
+        let lo = parse_scan_byte(r, g, cfg);
+        var hi = lo;
+        // Check for `..` range operator
+        var c = r.next_byte();
+        while c == ' ' || c == '\t' || c == '\r' { c = r.next_byte(); }
+        if c == '.' {
+            let c2 = r.next_byte();
+            guard c2 == '.' else { r.fail(g, cfg, "expected '..' in %scan range"); return; }
+            hi = parse_scan_byte(r, g, cfg);
+            guard hi >= lo else { r.fail(g, cfg, "empty range in %scan"); return; }
+            c = r.next_byte();
+            while c == ' ' || c == '\t' || c == '\r' { c = r.next_byte(); }
+        }
+        g.scan_ranges.push(ScanRange { lo: lo as! u8, hi: hi as! u8 });
+        if c == '|' { continue; }
+        if c == ';' || c == '\n' {
+            if c == '\n' { r.line += 1; }
+            break;
+        }
+        if c >= 0 { r.unread(); }
+        break;
+    }
+    let cnt = (g.scan_ranges.len as! i32) - off;
+    guard cnt > 0 else { r.fail(g, cfg, "empty %scan class"); return; }
+    let bit = g.scan_classes.len as! u8;
+    g.scan_classes.push(ScanClass { name: cname, off: off, len: cnt, bit: bit });
 }
 
 fn copy_init(r: Reader&, g: Grammar&, cfg: Config&, outs: Outputs&) {
@@ -848,6 +934,10 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
             },
             Init => {
                 copy_init(r, g, cfg, outs);
+                t = r.next_token(pool, g, cfg);
+            },
+            Scan => {
+                parse_scan_decl(r, pool, g, cfg);
                 t = r.next_token(pool, g, cfg);
             },
             Term, Left, Right, NonAssoc => {

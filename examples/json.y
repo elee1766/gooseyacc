@@ -62,12 +62,15 @@ checkfree recursive fn walk_json(v: const Json..&) -> u64 {
 %union {
     IntVal { v: i64 },
     FltVal { v: f64 },
-    Span { start: u32, len: u32 },
+    Span { start: u32, len: u32, escaped: bool },
     Node { r: Json..& },
     List { head: Json..&, count: i64 },
 }
 
 %init { if false { js_vals.push(JsSym.Node { r: ctx.nodes.push(Json.Null) }); } }
+
+%scan ws = ' ' | '\t' | '\n' | '\r'
+%scan str_special = '"' | '\\' | 0..31
 
 %token NULL_T TRUE_T FALSE_T
 %token <IntVal> INT_T
@@ -131,172 +134,127 @@ elements:
 
 %%
 
-// RFC 8259 whitespace table: space (0x20), tab (0x09), LF (0x0A), CR (0x0D)
-const WS_TBL: u8[256] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-];
-
-// Fast byte classification for string scanning: 0=normal, 1=quote/backslash/control
-const STR_SPECIAL: u8[256] = [
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+// Exact powers of 10 in IEEE-754 f64 (10^0 .. 10^22 are exact)
+const POW10: f64[23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
 struct JsonLexer {
-    src: const u8[:],
-    pos: u32,
+    src:     const u8[:],
+    cls:     const u8[:],
+    pos:     u32,
     had_err: bool,
     err_msg: u8[..128],
 }
 
-fn lex(l: JsonLexer&) -> i32, JsTok {
+fn lex_str_escaped(l: JsonLexer&, start: u32, esc_pos: u32) -> i32, JsTok {
     let src = l.src;
-    var pos: u32 = l.pos;
-
-    while pos < src.len && WS_TBL[src[pos]] != 0 {
-        pos += 1;
-    }
-    if pos >= src.len {
-        l.pos = pos;
-        return 0, JsTok.Empty;
-    }
-
-    let c = src[pos];
-
-    // Structural punctuation (most frequent tokens alongside strings)
-    if c == '{' || c == '}' || c == '[' || c == ']' || c == ':' || c == ',' {
-        l.pos = pos + 1;
-        return c, JsTok.Empty;
-    }
-
-    // String literal (zero-copy span, validates RFC 8259 escapes & control chars)
-    if c == '"' {
-        pos += 1;
-        let start = pos;
-        loop {
-            while pos < src.len && STR_SPECIAL[src[pos]] == 0 {
+    let cls = l.cls;
+    var pos: u32 = esc_pos;
+    loop {
+        if pos >= src.len { l.pos = pos; return '?', JsTok.Empty; }
+        let ch = src[pos];
+        if ch == '"' {
+            l.pos = pos + 1;
+            return STR_T, JsTok.Span { start: start, len: pos - start, escaped: true };
+        }
+        if ch == '\\' {
+            pos += 1;
+            if pos >= src.len { l.pos = pos; return '?', JsTok.Empty; }
+            let esc = src[pos];
+            if esc == '"' || esc == '\\' || esc == '/' || esc == 'b' || esc == 'f' || esc == 'n' || esc == 'r' || esc == 't' {
                 pos += 1;
-            }
-            if pos >= src.len {
-                l.pos = pos;
-                return '?', JsTok.Empty;
-            }
-            let ch = src[pos];
-            if ch == '"' {
-                l.pos = pos + 1;
-                return STR_T, JsTok.Span { start: start, len: pos - start };
-            }
-            if ch == '\\' {
+            } else if esc == 'u' {
                 pos += 1;
-                if pos >= src.len { l.pos = pos; return '?', JsTok.Empty; }
-                let esc = src[pos];
-                if esc == '"' || esc == '\\' || esc == '/' || esc == 'b' || esc == 'f' || esc == 'n' || esc == 'r' || esc == 't' {
-                    pos += 1;
-                    continue;
-                }
-                if esc == 'u' {
-                    pos += 1;
-                    var k: u32 = 0;
-                    while k < 4 {
-                        if pos >= src.len { l.pos = pos; return '?', JsTok.Empty; }
-                        let hx = src[pos];
-                        if !((hx >= '0' && hx <= '9') || (hx >= 'a' && hx <= 'f') || (hx >= 'A' && hx <= 'F')) {
-                            l.pos = pos;
-                            return '?', JsTok.Empty;
-                        }
-                        pos += 1;
-                        k += 1;
+                var k: u32 = 0;
+                while k < 4 {
+                    if pos >= src.len { l.pos = pos; return '?', JsTok.Empty; }
+                    let hx = src[pos];
+                    if !((hx >= '0' && hx <= '9') || (hx >= 'a' && hx <= 'f') || (hx >= 'A' && hx <= 'F')) {
+                        l.pos = pos;
+                        return '?', JsTok.Empty;
                     }
-                    continue;
+                    pos += 1;
+                    k += 1;
                 }
+            } else {
                 l.pos = pos;
                 return '?', JsTok.Empty;
             }
-            // Unescaped control character (< 0x20) is illegal in RFC 8259
+            pos = js_find_str_special(cls, pos);
+            continue;
+        }
+        l.pos = pos;
+        return '?', JsTok.Empty;
+    }
+}
+
+fn lex_num(l: JsonLexer&, start_pos: u32) -> i32, JsTok {
+    let src = l.src;
+    var pos: u32 = start_pos;
+    let c = src[pos];
+    var neg = false;
+    if c == '-' {
+        neg = true;
+        pos += 1;
+        if pos >= src.len || src[pos] < '0' || src[pos] > '9' {
             l.pos = pos;
             return '?', JsTok.Empty;
         }
     }
-
-    // Numbers: fast integer path, fall back to f64 for fractional/exponent/overflow
-    if (c >= '0' && c <= '9') || c == '-' {
-        let start = pos;
-        var neg = false;
-        if c == '-' {
-            neg = true;
+    var iv: u64 = 0;
+    var digits: u32 = 0;
+    if src[pos] == '0' {
+        pos += 1;
+        digits = 1;
+    } else {
+        while pos < src.len && src[pos] >= '0' && src[pos] <= '9' {
+            iv = iv * 10 + (src[pos] - '0');
             pos += 1;
-            if pos >= src.len || src[pos] < '0' || src[pos] > '9' {
-                l.pos = pos;
-                return '?', JsTok.Empty;
-            }
+            digits += 1;
         }
-        var iv: i64 = 0;
-        var digits: u32 = 0;
-        if src[pos] == '0' {
-            pos += 1;
-            digits = 1;
-        } else {
-            while pos < src.len && src[pos] >= '0' && src[pos] <= '9' {
-                iv = iv * 10 + (src[pos] - '0');
-                pos += 1;
-                digits += 1;
-            }
-        }
-        var is_flt = digits > 18;
-        if pos < src.len && src[pos] == '.' {
-            is_flt = true;
-            pos += 1;
-            let fstart = pos;
-            while pos < src.len && src[pos] >= '0' && src[pos] <= '9' { pos += 1; }
-            if pos == fstart { l.pos = pos; return '?', JsTok.Empty; }
-        }
-        if pos < src.len && (src[pos] == 'e' || src[pos] == 'E') {
-            is_flt = true;
-            pos += 1;
-            if pos < src.len && (src[pos] == '+' || src[pos] == '-') { pos += 1; }
-            let estart = pos;
-            while pos < src.len && src[pos] >= '0' && src[pos] <= '9' { pos += 1; }
-            if pos == estart { l.pos = pos; return '?', JsTok.Empty; }
-        }
-        l.pos = pos;
-        if !is_flt {
-            return INT_T, JsTok.IntVal { v: if neg { -iv } else { iv } };
-        }
-        let fv, ok = parse_flt(src[start..pos]);
-        if !ok { return '?', JsTok.Empty; }
-        return FLT_T, JsTok.FltVal { v: fv };
     }
+    var is_flt = digits > 18;
+    var frac_digits: u32 = 0;
+    var has_exp = false;
+    if pos < src.len && src[pos] == '.' {
+        is_flt = true;
+        pos += 1;
+        let fstart = pos;
+        while pos < src.len && src[pos] >= '0' && src[pos] <= '9' {
+            iv = iv * 10 + (src[pos] - '0');
+            pos += 1;
+        }
+        frac_digits = pos - fstart;
+        if frac_digits == 0 { l.pos = pos; return '?', JsTok.Empty; }
+    }
+    if pos < src.len && (src[pos] == 'e' || src[pos] == 'E') {
+        is_flt = true;
+        has_exp = true;
+        pos += 1;
+        if pos < src.len && (src[pos] == '+' || src[pos] == '-') { pos += 1; }
+        let estart = pos;
+        while pos < src.len && src[pos] >= '0' && src[pos] <= '9' { pos += 1; }
+        if pos == estart { l.pos = pos; return '?', JsTok.Empty; }
+    }
+    l.pos = pos;
+    if !is_flt {
+        let sv = if neg { -(iv as! i64) } else { iv as! i64 };
+        return INT_T, JsTok.IntVal { v: sv };
+    }
+    if !has_exp && digits + frac_digits <= 15 && frac_digits <= 22 {
+        let fv = iv / POW10[frac_digits];
+        return FLT_T, JsTok.FltVal { v: if neg { -fv } else { fv } };
+    }
+    let fv, ok = parse_flt(src[start_pos..pos]);
+    if !ok { return '?', JsTok.Empty; }
+    return FLT_T, JsTok.FltVal { v: fv };
+}
 
-    // Literals: true, false, null
+fn lex_word(l: JsonLexer&, pos: u32) -> i32, JsTok {
+    let src = l.src;
+    let c = src[pos];
     if c == 't' && pos + 3 < src.len {
         let p1: u32 = pos + 1;
         let p2: u32 = pos + 2;
@@ -325,9 +283,43 @@ fn lex(l: JsonLexer&) -> i32, JsTok {
             return NULL_T, JsTok.Empty;
         }
     }
-
     l.pos = pos + 1;
     return '?', JsTok.Empty;
+}
+
+inline fn lex(l: JsonLexer&) -> i32, JsTok {
+    let src = l.src;
+    let cls = l.cls;
+    let pos: u32 = js_skip_ws(cls, l.pos);
+    if pos >= src.len {
+        l.pos = pos;
+        return 0, JsTok.Empty;
+    }
+
+    let c = src[pos];
+
+    // Structural punctuation (inlined directly into pull/LALR callers)
+    if c == '{' || c == '}' || c == '[' || c == ']' || c == ':' || c == ',' {
+        l.pos = pos + 1;
+        return c, JsTok.Empty;
+    }
+
+    // String fast path (SIMD-classified 8-byte SWAR scan; escapes go out-of-line)
+    if c == '"' {
+        let start: u32 = pos + 1;
+        let end = js_find_str_special(cls, start);
+        if end < src.len && src[end] == '"' {
+            l.pos = end + 1;
+            return STR_T, JsTok.Span { start: start, len: end - start, escaped: false };
+        }
+        return lex_str_escaped(l, start, end);
+    }
+
+    if (c >= '0' && c <= '9') || c == '-' {
+        return lex_num(l, pos);
+    }
+
+    return lex_word(l, pos);
 }
 
 fn error(l: JsonLexer&, msg: const u8[:]) {
@@ -338,7 +330,10 @@ fn error(l: JsonLexer&, msg: const u8[:]) {
 }
 
 fn parse_json(src: const u8[:], doc: JsonDoc&) -> bool, u8[>..] {
-    var l = JsonLexer { src: src, pos: 0, had_err: false, err_msg: "" };
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    js_scan_build(src, cls);
+    var l = JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = js_parse(l, doc);
     if rc != 0 || l.had_err {
         return false, str(l.err_msg);
@@ -660,10 +655,9 @@ fn decode_val<T>(src: const u8[:], v: const Json..&, out: T&, err: u8[>..]&) -> 
     }
 }
 
-fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
-    var doc = JsonDoc { .. };
-    let ok, perr = parse_json(src, doc);
-    guard ok && doc.roots.len == 1 else { return false, perr; }
+// Decode from an already-parsed LALR DOM (`JsonDoc`).
+fn from_dom<T>(src: const u8[:], doc: JsonDoc&, out: T&) -> bool, u8[>..] {
+    guard doc.roots.len == 1 else { return false, str("empty document"); }
     var derr: u8[>..] = [];
     if !decode_val(src, doc.roots[0], out, derr) {
         return false, derr;
@@ -671,16 +665,226 @@ fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
     return true, str("");
 }
 
+// --- 1-pass zero-DOM typed decoder powered by gooseyacc `-pull` + `%scan` (simd for) ---
+
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: i64&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == INT_T else { err.append("expected integer"); return false; }
+    out = js_tok_as_IntVal(lv).v;
+    true
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: i32&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == INT_T else { err.append("expected integer"); return false; }
+    out = js_tok_as_IntVal(lv).v as! i32;
+    true
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: u32&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == INT_T else { err.append("expected integer"); return false; }
+    let v = js_tok_as_IntVal(lv).v;
+    guard v >= 0 else { err.append("expected non-negative integer"); return false; }
+    out = v as! u32;
+    true
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: u64&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == INT_T else { err.append("expected integer"); return false; }
+    let v = js_tok_as_IntVal(lv).v;
+    guard v >= 0 else { err.append("expected non-negative integer"); return false; }
+    out = v as! u64;
+    true
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: f64&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    if tk == FLT_T { out = js_tok_as_FltVal(lv).v; return true; }
+    if tk == INT_T { out = js_tok_as_IntVal(lv).v; return true; }
+    err.append("expected number");
+    false
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: f32&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    if tk == FLT_T { out = js_tok_as_FltVal(lv).v as! f32; return true; }
+    if tk == INT_T { out = (js_tok_as_IntVal(lv).v as f64) as! f32; return true; }
+    err.append("expected number");
+    false
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: bool&, err: u8[>..]&) -> bool {
+    let tk, _ = js_pull_next(p);
+    if tk == TRUE_T { out = true; return true; }
+    if tk == FALSE_T { out = false; return true; }
+    err.append("expected boolean");
+    false
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: u8[>..]&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == STR_T else { err.append("expected string"); return false; }
+    let sp = js_tok_as_Span(lv);
+    let raw = src[sp.start..sp.start + sp.len];
+    if !sp.escaped {
+        out.clear();
+        out.append(raw);
+        return true;
+    }
+    if unescape_json(raw, out) { return true; }
+    err.append("invalid string escape");
+    false
+}
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: (const u8[:])&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == STR_T else { err.append("expected string"); return false; }
+    let sp = js_tok_as_Span(lv);
+    guard !sp.escaped else { err.append("escaped string cannot borrow as const u8[:]"); return false; }
+    out = src[sp.start..sp.start + sp.len];
+    true
+}
+
+fn pull_enum<E>(src: const u8[:], p: JsPull<JsonLexer>&, out: E&, err: u8[>..]&) -> bool {
+    let tk, lv = js_pull_next(p);
+    guard tk == STR_T else { err.append("expected enum string"); return false; }
+    let sp = js_tok_as_Span(lv);
+    let raw = src[sp.start..sp.start + sp.len];
+    const for <N, V> in variants<E> {
+        if raw == N { out = V; return true; }
+    }
+    err.append("unknown enum variant");
+    false
+}
+
+fn pull_array<T>(src: const u8[:], p: JsPull<JsonLexer>&, out: T[>..]&, err: u8[>..]&) -> bool {
+    out.clear();
+    return js_each_elements(p) {
+        var elem = default_or_zero<T>();
+        if !pull_val(src, p, elem, err) {
+            return false;
+        }
+        out.push(elem);
+    };
+}
+
+fn pull_lim_array<E, A>(src: const u8[:], p: JsPull<JsonLexer>&, out: A&, err: u8[>..]&) -> bool {
+    out.clear();
+    return js_each_elements(p) {
+        if out.len >= out.cap {
+            err.append("array exceeds capacity");
+            return false;
+        }
+        var elem = default_or_zero<E>();
+        if !pull_val(src, p, elem, err) {
+            return false;
+        }
+        out.push(elem);
+    };
+}
+
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: i64[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: i32[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: u32[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: u64[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: f64[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: f32[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: bool[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
+
+fn pull_val<T>(src: const u8[:], p: JsPull<JsonLexer>&, out: T&, err: u8[>..]&) -> bool {
+    const for <C> in [8, 16, 24, 32, 48, 64, 128, 256] {
+        const if same<T, u8[..C]> {
+            let tk, lv = js_pull_next(p);
+            guard tk == STR_T else { err.append("expected string"); return false; }
+            let sp = js_tok_as_Span(lv);
+            let raw = src[sp.start..sp.start + sp.len];
+            if !sp.escaped {
+                guard raw.len <= out.cap else { err.append("string too long"); return false; }
+                out.clear();
+                out.append(raw);
+                return true;
+            }
+            if unescape_json(raw, out) { return true; }
+            err.append("string too long or invalid escape");
+            return false;
+        }
+    }
+    var nfields: i64 = 0;
+    const for <N, A> in fields<T> { nfields += 1; }
+    var seen: bool[..64] = [];
+    for k in nfields { seen.push(false); }
+
+    let iter_ok = js_each_members(p) { kspan =>
+        let key = src[kspan.start..kspan.start + kspan.len];
+        var matched = false;
+        var fi: i64 = 0;
+        const for <N, A> in fields<T> {
+            if !matched && key == N {
+                if !pull_val(src, p, out.A, err) {
+                    err.append(str(" (in field '", N, "')"));
+                    return false;
+                }
+                seen[fi] = true;
+                matched = true;
+            }
+            fi += 1;
+        }
+        if !matched {
+            if !js_skip_value(p) {
+                return false;
+            }
+        }
+    };
+    if !iter_ok {
+        if err.len == 0 { err.append(p.err_msg); }
+        return false;
+    }
+
+    var fi: i64 = 0;
+    const for <N, A> in fields<T> {
+        const if !has_default<A> {
+            if !seen[fi] {
+                err.append(str("missing required field '", N, "'"));
+                return false;
+            }
+        }
+        fi += 1;
+    }
+    true
+}
+
+// 1-pass zero-DOM typed JSON decoder (in-place, supports `root struct` and loop reuse).
+fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    js_scan_build(src, cls);
+    var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+    var derr: u8[>..] = [];
+    if !pull_val(src, p, out, derr) {
+        return false, if derr.len > 0 { derr } else { str(p.err_msg) };
+    }
+    if !js_pull_finish(p) {
+        return false, str(p.err_msg);
+    }
+    return true, str("");
+}
+
+// 1-pass zero-DOM typed JSON decoder (returns plain structs by value, serde style).
 fn from_json<T>(src: const u8[:]) -> T, bool, u8[>..] {
     var out = default_or_zero<T>();
-    let ok, err = from_json(src, out);
-    return out, ok, err;
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    js_scan_build(src, cls);
+    var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+    var derr: u8[>..] = [];
+    if !pull_val(src, p, out, derr) {
+        return out, false, if derr.len > 0 { derr } else { str(p.err_msg) };
+    }
+    if !js_pull_finish(p) {
+        return out, false, str(p.err_msg);
+    }
+    return out, true, str("");
 }
 
 // --- Example domain structs for typed decoding smoke tests ---
 
 enum Side { Buy, Sell }
 fn decode_val(src: const u8[:], v: const Json..&, out: Side&, err: u8[>..]&) -> bool { decode_enum(src, v, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: Side&, err: u8[>..]&) -> bool { pull_enum(src, p, out, err) }
 
 struct User {
     uid: const u8[:] = "",
@@ -696,6 +900,7 @@ struct Fill {
     maker: bool = false,
 }
 fn decode_val(src: const u8[:], v: const Json..&, out: Fill[>..]&, err: u8[>..]&) -> bool { decode_array(src, v, out, err) }
+fn pull_val(src: const u8[:], p: JsPull<JsonLexer>&, out: Fill[>..]&, err: u8[>..]&) -> bool { pull_array(src, p, out, err) }
 
 root struct Order {
     symbol: const u8[:] = "",
@@ -708,12 +913,12 @@ root struct Order {
 }
 
 fn run_serde_tests() {
-    // 1. Value-returning decode into a plain struct (zero-copy + inline + owned escaped string + defaulted field)
-    let u, uok, uerr = from_json<User>("{\"uid\":\"usr_001\",\"email\":\"a\\u0040b.com\",\"verified\":true,\"score\":98.5}");
+    // 1. 1-pass zero-DOM value-returning decode (including unknown nested field skipped via js_skip_value!)
+    let u, uok, uerr = from_json<User>("{\"uid\":\"usr_001\",\"extra\":{\"nested\":[1,true,null]},\"email\":\"a\\u0040b.com\",\"verified\":true,\"score\":98.5}");
     assert(uok && uerr.len == 0);
     assert(u.uid == "usr_001" && u.email == "a@b.com" && u.tier == "free" && u.verified && u.score == 98.5);
 
-    // 2. In-place decode into a `root struct` with nested struct, enum, struct array, and primitive array
+    // 2. 1-pass zero-DOM in-place decode into `root struct` (nested struct, enum, struct array, primitive array)
     let payload = "{\"symbol\":\"BTC-USD\",\"side\":\"Sell\",\"price\":95420.5,\"qty\":1.25,\"user\":{\"uid\":\"usr_001\",\"email\":\"a@b.com\",\"verified\":true,\"score\":98.5},\"fills\":[{\"tx\":101,\"fee\":0.0005,\"maker\":true},{\"tx\":102,\"fee\":0.0012}],\"flags\":[1,0,-5,42]}";
     var ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
     let ok, err = from_json(payload, ord);
@@ -723,7 +928,15 @@ fn run_serde_tests() {
     assert(ord.fills.len == 2 && ord.fills[0].tx == 101 && ord.fills[1].tx == 102 && !ord.fills[1].maker);
     assert(ord.flags.len == 4 && ord.flags[0] == 1 && ord.flags[2] == -5 && ord.flags[3] == 42);
 
-    // 3. Missing required fields and bad enum variants fail with clear messages
+    // 3. Also verify LALR DOM -> `from_dom` produces identical results
+    var doc = JsonDoc { .. };
+    let dok, _ = parse_json(payload, doc);
+    assert(dok);
+    var ord_dom = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
+    let dmok, dmerr = from_dom(payload, doc, ord_dom);
+    assert(dmok && dmerr.len == 0 && ord_dom.symbol == ord.symbol && ord_dom.fills.len == 2 && ord_dom.flags.len == 4);
+
+    // 4. Missing required fields, bad enum variants, and trailing input fail cleanly
     let bad_u, ok2, err2 = from_json<User>("{\"uid\":\"usr_002\"}");
     assert(!ok2 && err2 == "missing required field 'score'");
     var bad_ord = Order { price: 0.0, qty: 0.0, user: default_or_zero<User>() };
@@ -761,8 +974,11 @@ fn main() {
         var total_nodes: i64 = 0;
         var checksum: u64 = 0;
         for r in iters {
+            var cls: u8[>..] = [];
+            cls.resize(src.len, 0);
+            js_scan_build(src, cls);
             var doc = JsonDoc { .. };
-            var l = JsonLexer { src: src, pos: 0, had_err: false, err_msg: "" };
+            var l = JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
             let rc = js_parse(l, doc);
             assert(rc == 0 && !l.had_err);
             total_nodes += doc.nodes.len;
