@@ -274,7 +274,7 @@ fn emit_pull_cursor(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cf
     emit_lval_type(g, cfg, outs.out);
     outs.out.append(" = ");
     emit_lval_type(g, cfg, outs.out);
-    outs.out.append(".Empty,\n    had_err: bool = false,\n    err_msg: u8[..128] = \"\",\n}\n\n");
+    outs.out.append(".Empty,\n    depth: i32 = 0,\n    max_depth: i32 = 1000,\n    had_err: bool = false,\n    err_msg: u8[..128] = \"\",\n}\n\n");
 
     // new
     outs.out.append("inline fn ");
@@ -408,6 +408,13 @@ fn emit_pull_cursor(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cf
             emit_tok_lit(pool, g, ci.close_tok, outs.out);
             outs.out.append(" { p.tok = -1; return true; }\n");
         }
+
+        // Nesting depth guard (protects recursive skippers and decoders from untrusted input)
+        outs.out.append("    if p.max_depth > 0 && p.depth >= p.max_depth {\n        ");
+        cfg.emit_prefix(outs.out);
+        outs.out.append("_pull_fail(p, \"exceeded max nesting depth\");\n        return false;\n    }\n");
+        outs.out.append("    p.depth += 1;\n");
+        outs.out.append("    defer p.depth -= 1;\n");
 
         outs.out.append("    loop {\n");
         // Parse prefix terminals before the item's nonterminal, capturing payload arguments for F(...)

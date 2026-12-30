@@ -40,7 +40,7 @@ chmod +x test.sh
 - [`examples/calc.y`](examples/calc.y) — expression calculator with precedence and expected-token error messages.
 - [`examples/ast.y`](examples/ast.y) — variable-mode AST arena (`Expr..[>..]`).
 - [`examples/features.y`](examples/features.y) — mid-rule actions, `%nonassoc`, custom `%error`, and error recovery.
-- [`examples/json.y`](examples/json.y) — RFC 8259 JSON grammar (16 rules, 27 LALR states, 0 LALR conflicts, 0 LL(1) conflicts) showcasing **both** backends from one `.y` spec: a compact self-relative LALR DOM (`Json..[>..]`, ~10.4 B/node, `to_bytes()` / `from_bytes<Json..[>..]>` verified) and a zero-DOM 1-pass `-pull` + `%scan` (`simd for`) + `const for` serde-style struct/enum decoder (`from_json<T>`).
+- [`examples/json.y`](examples/json.y) — RFC 8259 JSON grammar (16 rules, 27 LALR states, 0 LALR conflicts, 0 LL(1) conflicts; verified 95/95 `y_*`, 188/188 `n_*`, 0 crashes against [`nst/JSONTestSuite`](https://github.com/nst/JSONTestSuite) via [`scripts/test_json_suite.py`](scripts/test_json_suite.py)) showcasing **both** backends from one `.y` spec: a compact self-relative LALR DOM (`Json..[>..]`, ~10.4 B/node, `to_bytes()` / `from_bytes<Json..[>..]>` verified) and a zero-DOM 1-pass `-pull` + `%scan` (`simd for`) + `const for` serde-style struct/enum decoder (`from_json<T>`).
 - [`examples/pg.y`](examples/pg.y) — zero-conflict PostgreSQL SQL grammar (169 terminals, 83 nonterminals, 294 rules, 542 LALR(1) states) with `const Expr..&<u32>` self-relative AST links, `checkfree` keyword lookup and AST walker, `to_bytes()` / `from_bytes<Expr..[>..]>` verified serialization, `thread_fn` multi-core parsing (`--par`), and `par for` AST walking (`--parwalk`).
 
 ### Running the PostgreSQL example

@@ -208,6 +208,11 @@ fn lex_num(l: JsonLexer&, start_pos: u32) -> i32, JsTok {
     if src[pos] == '0' {
         pos += 1;
         digits = 1;
+        // RFC 8259 forbids leading zeros like 01 or -01
+        if pos < src.len && src[pos] >= '0' && src[pos] <= '9' {
+            l.pos = pos;
+            return '?', JsTok.Empty;
+        }
     } else {
         while pos < src.len && src[pos] >= '0' && src[pos] <= '9' {
             iv = iv * 10 + (src[pos] - '0');
@@ -948,6 +953,25 @@ fn run_serde_tests() {
 
 fn main() {
     let argv = args();
+    if argv.len >= 3 && (argv[1] == "--validate" || argv[1] == "--validate-pull") {
+        var src: u8[>..] = [];
+        guard read_file(argv[2], src) else {
+            write_stderr("cannot read json file\n");
+            exit(2);
+        }
+        if argv[1] == "--validate" {
+            var doc = JsonDoc { .. };
+            let ok, _ = parse_json(src, doc);
+            exit(if ok && doc.roots.len == 1 { 0 } else { 1 });
+        } else {
+            var cls: u8[>..] = [];
+            cls.resize(src.len, 0);
+            js_scan_build(src, cls);
+            var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+            let ok = js_skip_doc(p) && js_pull_finish(p);
+            exit(if ok { 0 } else { 1 });
+        }
+    }
     if argv.len >= 3 && (argv[1] == "--bench" || argv[1] == "--walk") {
         let do_walk = argv[1] == "--walk";
         var src: u8[>..] = [];
@@ -1012,10 +1036,30 @@ fn main() {
     var bad, bok = from_bytes<Json..[>..]>(img);
     assert(!bok && bad.len == 0);
 
-    // Invalid JSON must be rejected
+    // Invalid JSON must be rejected (including tricky RFC 8259 / JSONTestSuite edge cases)
     var bad_doc = JsonDoc { .. };
     let ok2, err2 = parse_json("{\"a\": [1, 2,]}", bad_doc);
     assert(!ok2);
+    for bad_case in ["", "01", "-01", "1.", ".5", "1e", "\"a\nb\"", "\"a\tb\"", "{\"a\":1", "[1,2", "\xEF\xBB\xBF{}", "1 2"] {
+        var d = JsonDoc { .. };
+        let ok_l, _ = parse_json(bad_case, d);
+        assert(!ok_l);
+        var cls: u8[>..] = [];
+        cls.resize(bad_case.len, 0);
+        js_scan_build(bad_case, cls);
+        var p = JsPull<JsonLexer> { lex: JsonLexer { src: bad_case, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+        assert(!(js_skip_doc(p) && js_pull_finish(p)));
+    }
+    for good_case in ["null", "true", "false", "0", "-0", "1e-400", "1e500", "\"\\uD83D\\uDE00\"", "[[[]]]"] {
+        var d = JsonDoc { .. };
+        let ok_l, _ = parse_json(good_case, d);
+        assert(ok_l);
+        var cls: u8[>..] = [];
+        cls.resize(good_case.len, 0);
+        js_scan_build(good_case, cls);
+        var p = JsPull<JsonLexer> { lex: JsonLexer { src: good_case, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
+        assert(js_skip_doc(p) && js_pull_finish(p));
+    }
 
     // Typed serde-style struct decoding tests
     run_serde_tests();
