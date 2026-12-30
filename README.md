@@ -38,6 +38,7 @@ chmod +x test.sh
 - [`examples/calc.y`](examples/calc.y) — expression calculator with precedence and expected-token error messages.
 - [`examples/ast.y`](examples/ast.y) — variable-mode AST arena (`Expr..[>..]`).
 - [`examples/features.y`](examples/features.y) — mid-rule actions, `%nonassoc`, custom `%error`, and error recovery.
+- [`examples/json.y`](examples/json.y) — RFC 8259 JSON parser (16 rules, 27 states, 0 conflicts) producing a compact self-relative DOM (`Json..[>..]`, ~10.4 B/node) with zero-copy string spans, `checkfree` walker, and `to_bytes()` / `from_bytes<Json..[>..]>` verification.
 - [`examples/pg.y`](examples/pg.y) — zero-conflict PostgreSQL SQL grammar (169 terminals, 83 nonterminals, 294 rules, 542 LALR(1) states) with `const Expr..&<u32>` self-relative AST links, `checkfree` keyword lookup and AST walker, `to_bytes()` / `from_bytes<Expr..[>..]>` verified serialization, `thread_fn` multi-core parsing (`--par`), and `par for` AST walking (`--parwalk`).
 
 ### Running the PostgreSQL example

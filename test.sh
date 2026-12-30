@@ -35,6 +35,7 @@ run_case() {
 run_case calc yy
 run_case ast sql
 run_case features feat
+run_case json js
 
 echo "==> Testing pg (-p pg)"
 "$DIR/gooseyacc" -p pg -o "$DIR/out/pg.goose" -v "$DIR/out/pg.output" "$DIR/examples/pg.y"
