@@ -13,6 +13,7 @@ import gooseyacc_lua from "./gooseyacc-lua";
 import gooseyacc_c from "./gooseyacc-c";
 import gooseyacc_pgsql from "./gooseyacc-pgsql";
 import gooseyacc_graphviz from "./gooseyacc-graphviz";
+import gooseyacc_goose from "./gooseyacc-goose";
 
 struct Point { x: i64, y: i64 }
 
@@ -182,5 +183,17 @@ fn main() {
     let gvrest, gvrok = from_bytes<gooseyacc_graphviz::DotNode..[>..]>(to_bytes(gvd.nodes));
     assert(gvrok && gvrest.len == gvd.nodes.len);
 
-    print("all 10 contrib Goose packages imported and verified together!");
+    // 11. gooseyacc_goose (full Goose language, %scan SIMD + self-relative GNode AST + par_walk_goose)
+    let gssrc = "struct Vec2<T> { x: T, y: T }\nfn dot(a: Vec2<f64>, b: Vec2<f64>) -> f64 { a.x * b.x + a.y * b.y }\n";
+    var gsd = gooseyacc_goose::GooseAst { .. };
+    let gsok, _ = gooseyacc_goose::parse_goose(gssrc, gsd);
+    assert(gsok && gsd.roots.len == 1 && gsd.decls == 2);
+    assert(gooseyacc_goose::walk_goose(gsd.roots[0]) > 0);
+    var gsw: u64[1] = [0];
+    gooseyacc_goose::par_walk_goose(gsd.roots, gsw);
+    assert(gsw[0] > 0);
+    let gsrest, gsrok = from_bytes<gooseyacc_goose::GNode..[>..]>(to_bytes(gsd.nodes));
+    assert(gsrok && gsrest.len == gsd.nodes.len);
+
+    print("all 11 contrib Goose packages imported and verified together!");
 }

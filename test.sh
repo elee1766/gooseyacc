@@ -50,10 +50,10 @@ run_contrib() {
     ./gooseyacc -l "$@" -p "$prefix" -o "$pkg_file" -v "$out_v" "$yfile"
     grep -q "0 shift/reduce, 0 reduce/reduce conflicts reported" "$out_v"
     "$GOOSE" check "$cli_file"
-    if [ "$pkg" = "pgsql" ]; then
+    if [ "$pkg" = "pgsql" ] || [ "$pkg" = "goose" ]; then
         "$GOOSE" check --stats "$cli_file"
-        "$GOOSE" build --stack-reserve 64M -o out/pg_smoke "$cli_file"
-        ./out/pg_smoke
+        "$GOOSE" build --stack-reserve 64M -o "out/${pkg}_smoke" "$cli_file"
+        "./out/${pkg}_smoke"
     else
         "$GOOSE" "$cli_file"
     fi
@@ -76,8 +76,9 @@ run_contrib lua      lua  lua
 run_contrib c        c    c
 run_contrib pgsql    pg   pg
 run_contrib graphviz gv   graphviz
+run_contrib goose    gs   goose
 
-echo "==> Testing all 10 contrib packages imported together"
+echo "==> Testing all 11 contrib packages imported together"
 "$GOOSE" check contrib/test_packages.goose
 "$GOOSE" build --stack-reserve 64M -o out/test_packages contrib/test_packages.goose
 ./out/test_packages

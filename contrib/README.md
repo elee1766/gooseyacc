@@ -7,7 +7,7 @@ Each `contrib/gooseyacc-<name>/` directory is a ready-to-import pure-Goose packa
 - **`cli.goose`** — standalone CLI and offline smoke-test program (`import gooseyacc_<name> from ".";`).
 - **`test_compliance.py`** — builds `cli.goose` against the package and validates it against the official upstream compliance suite.
 
-See [`test_packages.goose`](test_packages.goose) for a working program that imports all 10 packages simultaneously alongside Goose stdlib `json`.
+See [`test_packages.goose`](test_packages.goose) for a working program that imports all 11 packages simultaneously alongside Goose stdlib `json`.
 
 ## Importing a Package
 
@@ -48,6 +48,7 @@ fn main() {
 | [`gooseyacc-c`](gooseyacc-c/) | `gooseyacc_c` (ANSI C99/C11 + scoped `typedef` hack) | 345 / 592 | 0 S/R, 0 R/R | [`c-testsuite/c-testsuite`](https://github.com/c-testsuite/c-testsuite) | **230/230** (220/220 preprocessed C11 files + 10/10 invalid) |
 | [`gooseyacc-pgsql`](gooseyacc-pgsql/) | `gooseyacc_pgsql` (PostgreSQL SQL subset, self-relative AST) | 294 / 542 | 0 S/R, 0 R/R | builtin `queries.sql` + [`pganalyze/libpg_query`](https://github.com/pganalyze/libpg_query) probe | **12/12** builtin; **17/47** (36.2%) `libpg_query` subset probe |
 | [`gooseyacc-graphviz`](gooseyacc-graphviz/) | `gooseyacc_graphviz` (Graphviz DOT, `%scan`, HTML labels, self-relative AST) | 55 / 79 | 0 S/R, 0 R/R | [`graphviz/graphviz`](https://gitlab.com/graphviz/graphviz) `tests/graphs/` + `graphs/` | **343/343** (316/316 upstream UTF-8 `.gv` + 15/15 spec valid + 12/12 invalid) |
+| [`gooseyacc-goose`](gooseyacc-goose/) | `gooseyacc_goose` (Goose language, `%scan`, self-relative `GNode` AST, `thread_fn`) | 489 / 861 | 0 S/R, 0 R/R | [`aardappel/goose`](https://github.com/aardappel/goose) `stdlib/` + `samples/` + `test/` | **1,300/1,300** (1,280/1,280 upstream valid `.goose` + 12/12 spec valid + 8/8 invalid; **1.53×** single-core & **5.73×** 16-thread vs C++ `src/parser.h`) |
 
 ## Running Compliance Suites
 
@@ -97,4 +98,8 @@ git clone --depth 1 https://github.com/pganalyze/libpg_query.git /tmp/gooseyacc-
 git clone --depth 1 --filter=blob:none --sparse https://gitlab.com/graphviz/graphviz.git /tmp/gooseyacc-suites/graphviz
 git -C /tmp/gooseyacc-suites/graphviz sparse-checkout set graphs tests/graphs
 ./contrib/gooseyacc-graphviz/test_compliance.py /tmp/gooseyacc-suites/graphviz
+
+# 11. Goose language (aardappel/goose)
+git clone --depth 1 https://github.com/aardappel/goose.git /tmp/gooseyacc-suites/goose
+./contrib/gooseyacc-goose/test_compliance.py /tmp/gooseyacc-suites/goose
 ```

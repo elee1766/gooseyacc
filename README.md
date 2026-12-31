@@ -29,7 +29,7 @@ goose build -o gooseyacc gooseyacc.goose
 ./gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] [-fixed-stack] input.y
 ```
 
-Run the test suite (checks formatting, regenerates all 10 contrib Goose packages, verifies 0 conflicts, runs every package's `cli.goose` smoke tests, and verifies all 10 packages import together):
+Run the test suite (checks formatting, regenerates all 11 contrib Goose packages, verifies 0 conflicts, runs every package's `cli.goose` smoke tests, and verifies all 11 packages import together):
 
 ```sh
 chmod +x test.sh
@@ -45,7 +45,7 @@ chmod +x test.sh
 
 ## Contrib Goose Packages & Compliance Suites
 
-Each directory under [`contrib/`](contrib/README.md) ships a pre-compiled, directly importable Goose package (`gooseyacc_<name>.goose` with `namespace gooseyacc_<name>;`), its `.y` source, a `cli.goose` driver, and a `test_compliance.py` harness (see [`contrib/test_packages.goose`](contrib/test_packages.goose) for an example importing all 10 together):
+Each directory under [`contrib/`](contrib/README.md) ships a pre-compiled, directly importable Goose package (`gooseyacc_<name>.goose` with `namespace gooseyacc_<name>;`), its `.y` source, a `cli.goose` driver, and a `test_compliance.py` harness (see [`contrib/test_packages.goose`](contrib/test_packages.goose) for an example importing all 11 together):
 
 ```goose
 import gooseyacc_json from "./contrib/gooseyacc-json";
@@ -62,6 +62,7 @@ import gooseyacc_toml from "./contrib/gooseyacc-toml";
 - [`contrib/gooseyacc-c/`](contrib/gooseyacc-c/) (`gooseyacc_c`) — ANSI C99/C11 with scoped `typedef` lexer feedback — **220/220** on `c-testsuite/c-testsuite` + **10/10** invalid
 - [`contrib/gooseyacc-pgsql/`](contrib/gooseyacc-pgsql/) (`gooseyacc_pgsql`) — PostgreSQL SQL subset (294 rules, 542 LALR states, self-relative AST, `thread_fn`, `par for`) — **12/12** builtin queries + `libpg_query` subset probe
 - [`contrib/gooseyacc-graphviz/`](contrib/gooseyacc-graphviz/) (`gooseyacc_graphviz`) — Graphviz DOT language (`%scan` SIMD, HTML-like nested labels, self-relative AST, `par for` walk) — **316/316** upstream `graphviz/graphviz` `.gv` graphs + **27/27** spec edge cases
+- [`contrib/gooseyacc-goose/`](contrib/gooseyacc-goose/) (`gooseyacc_goose`) — Goose language (`%scan` SIMD, 1-pass generic/lambda/contextual lexer, self-relative `GNode` AST, `par for` walk, `thread_fn` parallel parse) — **1,280/1,280** upstream `aardappel/goose` valid `.goose` files + **20/20** spec edge cases (**1.53×** single-core & **5.73×** 16-thread vs C++ `src/parser.h`)
 
 ### Running the PostgreSQL benchmark
 
