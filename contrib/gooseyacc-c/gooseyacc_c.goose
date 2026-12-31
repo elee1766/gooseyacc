@@ -20,63 +20,79 @@ import std;
 //     preprocessed translation units parse out of the box.
 
 struct SymEntry {
-    off:        i32 = 0,
-    len:        i32 = 0,
-    scope:      i32 = 0,
+    off:        i32  = 0,
+    len:        i32  = 0,
+    scope:      i32  = 0,
     is_typedef: bool = false,
 }
 
-var c_src_copy:    u8[>..] = [];
-var c_syms:        SymEntry[>..] = [];
-var c_scope:       i32 = 0;
-var c_is_typedef:  bool[>..] = [];
-var c_cur_typedef: bool = false;
-var c_in_params:   i32 = 0;
-
-struct CDoc {
-    decls: i32 = 0,
-    funcs: i32 = 0,
+// Variable-mode top-level C AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.items)` / `from_bytes<CItem..[>..]>`) with zero globals.
+enum CItem {
+    FuncDef { name_off: i32, name_len: i32 },
+    Decl { name_off: i32, name_len: i32, is_typedef: bool },
+    StaticAssert,
 }
 
-fn c_reset(src: const u8[:]) {
-    c_src_copy.clear();
-    c_src_copy.append(src);
-    c_syms.clear();
-    c_scope = 0;
-    c_is_typedef.clear();
-    c_cur_typedef = false;
-    c_in_params = 0;
+root struct CDoc {
+    items:       CItem..[>..]  = [],
+    decls:       i32           = 0,
+    funcs:       i32           = 0,
+    syms:        SymEntry[>..] = [],
+    is_typedef:  bool[>..]     = [],
+    scope:       i32           = 0,
+    cur_typedef: bool          = false,
+    in_params:   i32           = 0,
 }
 
-fn c_push_scope() {
-    c_scope += 1;
-}
-
-fn c_pop_scope() {
-    while c_syms.len > 0 && c_syms[c_syms.len - 1].scope == c_scope {
-        let _ = c_syms.pop();
+inline fn c_item_name(src: const u8[:], item: const CItem..&) -> const u8[:] {
+    match item {
+        FuncDef &f   => if f.name_off >= 0 { src[f.name_off..f.name_off + f.name_len] } else { "" },
+        Decl &d      => if d.name_off >= 0 { src[d.name_off..d.name_off + d.name_len] } else { "" },
+        StaticAssert => "_Static_assert",
     }
-    if c_scope > 0 { c_scope -= 1; }
 }
 
-fn c_push_decl_ctx() {
-    c_is_typedef.push(c_cur_typedef);
-    c_cur_typedef = false;
+fn c_reset(ctx: CDoc&) {
+    ctx.items.clear();
+    ctx.decls = 0;
+    ctx.funcs = 0;
+    ctx.syms.clear();
+    ctx.is_typedef.clear();
+    ctx.scope = 0;
+    ctx.cur_typedef = false;
+    ctx.in_params = 0;
 }
 
-fn c_pop_decl_ctx() {
-    if c_is_typedef.len > 0 {
-        c_cur_typedef = c_is_typedef.pop();
+fn c_push_scope(ctx: CDoc&) {
+    ctx.scope += 1;
+}
+
+fn c_pop_scope(ctx: CDoc&) {
+    while ctx.syms.len > 0 && ctx.syms[ctx.syms.len - 1].scope == ctx.scope {
+        let _ = ctx.syms.pop();
+    }
+    if ctx.scope > 0 { ctx.scope -= 1; }
+}
+
+fn c_push_decl_ctx(ctx: CDoc&) {
+    ctx.is_typedef.push(ctx.cur_typedef);
+    ctx.cur_typedef = false;
+}
+
+fn c_pop_decl_ctx(ctx: CDoc&) {
+    if ctx.is_typedef.len > 0 {
+        ctx.cur_typedef = ctx.is_typedef.pop();
     } else {
-        c_cur_typedef = false;
+        ctx.cur_typedef = false;
     }
 }
 
-fn c_lookup_typedef(name: const u8[:]) -> bool {
-    var i: i32 = (c_syms.len as! i32) - 1;
+fn c_lookup_typedef(ctx: const CDoc&, src: const u8[:], name: const u8[:]) -> bool {
+    var i: i32 = (ctx.syms.len as! i32) - 1;
     while i >= 0 {
-        let e = c_syms[i];
-        if e.len == (name.len as! i32) && c_src_copy[e.off..e.off + e.len] == name {
+        let e = ctx.syms[i];
+        if e.len == (name.len as! i32) && src[e.off..e.off + e.len] == name {
             return e.is_typedef;
         }
         i -= 1;
@@ -84,16 +100,19 @@ fn c_lookup_typedef(name: const u8[:]) -> bool {
     return false;
 }
 
-fn c_declare(off: i32, len: i32) {
+fn c_declare(ctx: CDoc&, off: i32, len: i32) {
     if off < 0 || len <= 0 { return; }
     // Do not register typedefs from parameter lists or struct member fields
-    let is_td = c_cur_typedef && c_in_params == 0;
-    c_syms.push(SymEntry {
+    let is_td = ctx.cur_typedef && ctx.in_params == 0;
+    ctx.syms.push(SymEntry {
         off:        off,
         len:        len,
-        scope:      c_scope,
+        scope:      ctx.scope,
         is_typedef: is_td,
     });
+    if ctx.scope == 0 && ctx.in_params == 0 {
+        ctx.items.push(CItem.Decl { name_off: off, name_len: len, is_typedef: is_td });
+    }
 }
 
 enum CSym {
@@ -414,7 +433,7 @@ fn scan_quoted(l: CLexer&, quote: u8) -> u32, bool {
     return pos, false;
 }
 
-fn lex(l: CLexer&) -> i32, CSym {
+fn lex(l: CLexer&, ctx: CDoc&) -> i32, CSym {
     let src = l.src;
     let cls = l.cls;
     let n = src.len as! u32;
@@ -525,7 +544,7 @@ fn lex(l: CLexer&) -> i32, CSym {
             if w == "__builtin_va_arg" { return BUILTIN_VA_ARG, CSym.Empty; }
             if w == "__builtin_va_list" { return TYPE_NAME, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 }; }
 
-            if c_lookup_typedef(w) {
+            if c_lookup_typedef(ctx, src, w) {
                 return TYPE_NAME, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 };
             }
             return IDENT, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 };
@@ -646,9 +665,7 @@ fn parse_c(src: const u8[:], doc: CDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
     c_scan_build(src, cls);
-    c_reset(src);
-    doc.decls = 0;
-    doc.funcs = 0;
+    c_reset(doc);
     var l = CLexer {
         src:     src,
         cls:     cls,
@@ -1678,8 +1695,8 @@ fn c_error_message(state: i32, lookahead: i32) -> u8[>..] {
     return res;
 }
 
-inline fn c_lex1<L>(lex: L&) -> i32, i32, CSym {
-    let ch, lval = lex.lex();
+inline fn c_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, CSym {
+    let ch, lval = lex.lex(ctx);
     var tok: i32 = 0;
     if ch >= C_PRIVATE && ch < C_PRIVATE + c_tok2.len {
         tok = c_tok2[ch - C_PRIVATE];
@@ -1725,7 +1742,7 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         var c_n: i32 = c_pact[c_sidx];
         if c_n > C_FLAG {
             if c_char < 0 {
-                c_char, c_token, c_lval = c_lex1(lex);
+                c_char, c_token, c_lval = c_lex1(lex, ctx);
             }
             c_n += c_token;
             if c_n >= 0 && c_n < C_LAST {
@@ -1746,7 +1763,7 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         c_n = c_def[c_sidx];
         if c_n == -2 {
             if c_char < 0 {
-                c_char, c_token, c_lval = c_lex1(lex);
+                c_char, c_token, c_lval = c_lex1(lex, ctx);
             }
             var c_xi: u32 = 0;
             loop {
@@ -1914,32 +1931,32 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         93 => { c_val = CSym.N { v: 1 }; },
         94 => { c_val = CSym.N { v: 1 }; },
         95 => { c_val = CSym.N { v: 1 }; },
-        96 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        97 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        98 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        99 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        100 => { c_val = CSym.N { v: 1 }; },
+        96 => { ctx.cur_typedef = false; c_val = CSym.N { v: 1 }; },
+        97 => { ctx.cur_typedef = false; c_val = CSym.N { v: 1 }; },
+        98 => { ctx.cur_typedef = false; c_val = CSym.N { v: 1 }; },
+        99 => { ctx.cur_typedef = false; c_val = CSym.N { v: 1 }; },
+        100 => { if ctx.scope == 0 { ctx.items.push(CItem.StaticAssert); } c_val = CSym.N { v: 1 }; },
         101 => { c_val = CSym.N { v: 1 }; },
         102 => { c_val = CSym.N { v: 1 }; },
         129 => { c_val = CSym.N { v: 1 }; },
         130 => { assert(c_v.len > 1); c_val = CSym.N { v: c_as_N(c_v[1]).v + 1 }; },
-        131 => { assert(c_v.len > 1); c_declare(c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
-        132 => { assert(c_v.len > 1); c_declare(c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
+        131 => { assert(c_v.len > 1); c_declare(ctx, c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
+        132 => { assert(c_v.len > 1); c_declare(ctx, c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
         133 => { c_val = CSym.N { v: 1 }; },
         134 => { assert(c_v.len > 1); c_val = CSym.N { v: c_as_N(c_v[1]).v + 1 }; },
-        135 => { assert(c_v.len > 1); c_declare(c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
-        136 => { assert(c_v.len > 1); c_declare(c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
-        137 => { c_cur_typedef = true; c_val = CSym.N { v: 1 }; },
+        135 => { assert(c_v.len > 1); c_declare(ctx, c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
+        136 => { assert(c_v.len > 1); c_declare(ctx, c_as_Span(c_v[1]).off, c_as_Span(c_v[1]).len); c_val = CSym.N { v: 1 }; },
+        137 => { ctx.cur_typedef = true; c_val = CSym.N { v: 1 }; },
         138 => { c_val = CSym.N { v: 1 }; },
         139 => { c_val = CSym.N { v: 1 }; },
         140 => { c_val = CSym.N { v: 1 }; },
         141 => { c_val = CSym.N { v: 1 }; },
         142 => { c_val = CSym.N { v: 1 }; },
-        158 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_decl_ctx(); },
-        159 => { c_pop_decl_ctx(); c_val = CSym.N { v: 1 }; },
+        158 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_decl_ctx(ctx); },
+        159 => { c_pop_decl_ctx(ctx); c_val = CSym.N { v: 1 }; },
         160 => { c_val = CSym.N { v: 1 }; },
-        161 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_decl_ctx(); },
-        162 => { c_pop_decl_ctx(); c_val = CSym.N { v: 1 }; },
+        161 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_decl_ctx(ctx); },
+        162 => { c_pop_decl_ctx(ctx); c_val = CSym.N { v: 1 }; },
         163 => { c_val = CSym.N { v: 1 }; },
         164 => { c_val = CSym.N { v: 1 }; },
         165 => { c_val = CSym.N { v: 1 }; },
@@ -1986,8 +2003,8 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         222 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         223 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         224 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
-        225 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_in_params += 1; },
-        226 => { assert(c_v.len > 1); c_in_params -= 1; c_val = c_as_Span(c_v[1]); },
+        225 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } ctx.in_params += 1; },
+        226 => { assert(c_v.len > 1); ctx.in_params -= 1; c_val = c_as_Span(c_v[1]); },
         227 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         228 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         229 => { assert(c_v.len > 2); c_val = c_as_Span(c_v[2]); },
@@ -2003,8 +2020,8 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         239 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         240 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         241 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
-        242 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_in_params += 1; },
-        243 => { assert(c_v.len > 1); c_in_params -= 1; c_val = c_as_Span(c_v[1]); },
+        242 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } ctx.in_params += 1; },
+        243 => { assert(c_v.len > 1); ctx.in_params -= 1; c_val = c_as_Span(c_v[1]); },
         244 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         245 => { assert(c_v.len > 1); c_val = c_as_Span(c_v[1]); },
         246 => { c_val = CSym.N { v: 1 }; },
@@ -2045,11 +2062,11 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         281 => { c_val = CSym.N { v: 1 }; },
         282 => { c_val = CSym.N { v: 1 }; },
         283 => { c_val = CSym.N { v: 1 }; },
-        284 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_in_params += 1; },
-        285 => { c_in_params -= 1; c_val = CSym.N { v: 1 }; },
+        284 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } ctx.in_params += 1; },
+        285 => { ctx.in_params -= 1; c_val = CSym.N { v: 1 }; },
         286 => { c_val = CSym.N { v: 1 }; },
-        287 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_in_params += 1; },
-        288 => { c_in_params -= 1; c_val = CSym.N { v: 1 }; },
+        287 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } ctx.in_params += 1; },
+        288 => { ctx.in_params -= 1; c_val = CSym.N { v: 1 }; },
         289 => { c_val = CSym.N { v: 1 }; },
         290 => { c_val = CSym.N { v: 1 }; },
         291 => { c_val = CSym.N { v: 0 }; },
@@ -2076,8 +2093,8 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         312 => { c_val = CSym.N { v: 1 }; },
         313 => { c_val = CSym.N { v: 1 }; },
         314 => { c_val = CSym.N { v: 0 }; },
-        315 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_scope(); },
-        316 => { assert(c_v.len > 3); c_pop_scope(); c_val = c_as_N(c_v[3]); },
+        315 => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } c_push_scope(ctx); },
+        316 => { assert(c_v.len > 3); c_pop_scope(ctx); c_val = c_as_N(c_v[3]); },
         317 => { c_val = CSym.N { v: 1 }; },
         318 => { assert(c_v.len > 1); c_val = CSym.N { v: c_as_N(c_v[1]).v + 1 }; },
         319 => { assert(c_v.len > 1); c_val = c_as_N(c_v[1]); },
@@ -2098,12 +2115,12 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         334 => { c_val = CSym.N { v: 1 }; },
         335 => { c_val = CSym.N { v: 1 }; },
         336 => { c_val = CSym.N { v: 1 }; },
-        337 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        338 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        339 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        340 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        341 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
-        342 => { c_cur_typedef = false; c_val = CSym.N { v: 1 }; },
+        337 => { assert(c_v.len > 2); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[2]).off, name_len: c_as_Span(c_v[2]).len }); c_val = CSym.N { v: 1 }; },
+        338 => { assert(c_v.len > 2); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[2]).off, name_len: c_as_Span(c_v[2]).len }); c_val = CSym.N { v: 1 }; },
+        339 => { assert(c_v.len > 2); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[2]).off, name_len: c_as_Span(c_v[2]).len }); c_val = CSym.N { v: 1 }; },
+        340 => { assert(c_v.len > 2); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[2]).off, name_len: c_as_Span(c_v[2]).len }); c_val = CSym.N { v: 1 }; },
+        341 => { assert(c_v.len > 1); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[1]).off, name_len: c_as_Span(c_v[1]).len }); c_val = CSym.N { v: 1 }; },
+        342 => { assert(c_v.len > 1); ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: c_as_Span(c_v[1]).off, name_len: c_as_Span(c_v[1]).len }); c_val = CSym.N { v: 1 }; },
         343 => { c_val = CSym.N { v: 1 }; },
         344 => { assert(c_v.len > 1); c_val = CSym.N { v: c_as_N(c_v[1]).v + 1 }; },
         _ => { if c_rhs_len == 0 { c_val = CSym.Empty; } else { c_set_val = false; } },

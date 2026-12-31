@@ -16,20 +16,46 @@ import std;
 //     table constructors with ; or , separators, method calls, call-with-string/table
 //   - Enforces LHS assignability (var vs functioncall) and standalone call validity
 
-let PK_VAR:   u8 = 1; // assignable variable (Name, prefix[exp], prefix.Name)
-let PK_CALL:  u8 = 2; // function call (prefix args, prefix:Name args)
-let PK_PAREN: u8 = 3; // parenthesized expression (exp) — neither var nor call
+enum PrefixKind {
+    Var,   // assignable variable (Name, prefix[exp], prefix.Name)
+    Call,  // function call (prefix args, prefix:Name args)
+    Paren, // parenthesized expression (exp) — neither var nor call
+}
 
-struct LuaDoc {
-    stmts:   i32 = 0,
-    sem_err: bool = false,
-    err_msg: u8[>..] = "",
+// Variable-mode Lua 5.4 statement AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.nodes)` / `from_bytes<LuaStmt..[>..]>`).
+enum LuaStmt {
+    Empty,
+    Call,
+    Assign,
+    Label,
+    Break,
+    Goto,
+    Do,
+    While,
+    Repeat,
+    If,
+    ForNum,
+    ForIn,
+    FuncDef,
+    LocalFunc,
+    Local,
+    Return,
+}
+
+root struct LuaDoc {
+    nodes:   LuaStmt..[>..] = [],
+    stmts:   i32            = 0,
+    sem_err: bool           = false,
+    err_msg: u8[..128]      = "",
 }
 
 fn lua_fail(d: LuaDoc&, msg: const u8[:]) {
     if !d.sem_err {
         d.sem_err = true;
-        d.err_msg = str(msg);
+        d.err_msg.clear();
+        let n = if msg.len > 128 { 128 } else { msg.len };
+        d.err_msg.append(msg[..n]);
     }
 }
 
@@ -37,7 +63,7 @@ enum LuaSym {
     Empty,
 
     N { v: i32 },
-    Pk { kind: u8 },
+    Pk { kind: PrefixKind },
 
 }
 
@@ -557,9 +583,10 @@ fn parse_lua(src: const u8[:], doc: LuaDoc&) -> bool, u8[>..] {
         while start < n && src[start] != '\n' { start += 1; }
     }
 
+    doc.nodes.clear();
     doc.stmts = 0;
     doc.sem_err = false;
-    doc.err_msg = "";
+    doc.err_msg.clear();
     var l = LuaLexer {
         src:     src,
         cls:     cls,
@@ -1098,40 +1125,43 @@ fn lua_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         4 => { assert(lua_v.len > 1); ctx.stmts += 1; lua_val = LuaSym.N { v: lua_as_N(lua_v[1]).v + 1 }; },
         5 => { lua_val = LuaSym.N { v: 0 }; },
         6 => { ctx.stmts += 1; lua_val = LuaSym.N { v: 1 }; },
-        7 => { lua_val = LuaSym.N { v: 1 }; },
+        7 => { ctx.nodes.push(LuaStmt.Return); lua_val = LuaSym.N { v: 1 }; },
         8 => { lua_val = LuaSym.N { v: 0 }; },
         9 => { lua_val = LuaSym.N { v: 1 }; },
-        10 => { lua_val = LuaSym.N { v: 1 }; },
+        10 => { ctx.nodes.push(LuaStmt.Empty); lua_val = LuaSym.N { v: 1 }; },
         11 => { assert(lua_v.len > 1);
-                    if lua_as_Pk(lua_v[1]).kind != PK_CALL { lua_fail(ctx, "syntax error: expression is not a function call statement"); }
+                    if lua_as_Pk(lua_v[1]).kind != PrefixKind.Call { lua_fail(ctx, "syntax error: expression is not a function call statement"); }
+                    ctx.nodes.push(LuaStmt.Call);
                     lua_val = LuaSym.N { v: 1 };
                 },
         12 => { assert(lua_v.len > 1);
-                    if lua_as_Pk(lua_v[1]).kind != PK_VAR { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    if lua_as_Pk(lua_v[1]).kind != PrefixKind.Var { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    ctx.nodes.push(LuaStmt.Assign);
                     lua_val = LuaSym.N { v: 1 };
                 },
         13 => { assert(lua_v.len > 1);
-                    if lua_as_Pk(lua_v[1]).kind != PK_VAR { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    if lua_as_Pk(lua_v[1]).kind != PrefixKind.Var { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    ctx.nodes.push(LuaStmt.Assign);
                     lua_val = LuaSym.N { v: 1 };
                 },
-        14 => { lua_val = LuaSym.N { v: 1 }; },
-        15 => { lua_val = LuaSym.N { v: 1 }; },
-        16 => { lua_val = LuaSym.N { v: 1 }; },
-        17 => { lua_val = LuaSym.N { v: 1 }; },
-        18 => { lua_val = LuaSym.N { v: 1 }; },
-        19 => { lua_val = LuaSym.N { v: 1 }; },
-        20 => { lua_val = LuaSym.N { v: 1 }; },
-        21 => { lua_val = LuaSym.N { v: 1 }; },
-        22 => { lua_val = LuaSym.N { v: 1 }; },
-        23 => { lua_val = LuaSym.N { v: 1 }; },
-        24 => { lua_val = LuaSym.N { v: 1 }; },
-        25 => { lua_val = LuaSym.N { v: 1 }; },
+        14 => { ctx.nodes.push(LuaStmt.Label); lua_val = LuaSym.N { v: 1 }; },
+        15 => { ctx.nodes.push(LuaStmt.Break); lua_val = LuaSym.N { v: 1 }; },
+        16 => { ctx.nodes.push(LuaStmt.Goto); lua_val = LuaSym.N { v: 1 }; },
+        17 => { ctx.nodes.push(LuaStmt.Do); lua_val = LuaSym.N { v: 1 }; },
+        18 => { ctx.nodes.push(LuaStmt.While); lua_val = LuaSym.N { v: 1 }; },
+        19 => { ctx.nodes.push(LuaStmt.Repeat); lua_val = LuaSym.N { v: 1 }; },
+        20 => { ctx.nodes.push(LuaStmt.If); lua_val = LuaSym.N { v: 1 }; },
+        21 => { ctx.nodes.push(LuaStmt.ForNum); lua_val = LuaSym.N { v: 1 }; },
+        22 => { ctx.nodes.push(LuaStmt.ForIn); lua_val = LuaSym.N { v: 1 }; },
+        23 => { ctx.nodes.push(LuaStmt.FuncDef); lua_val = LuaSym.N { v: 1 }; },
+        24 => { ctx.nodes.push(LuaStmt.LocalFunc); lua_val = LuaSym.N { v: 1 }; },
+        25 => { ctx.nodes.push(LuaStmt.Local); lua_val = LuaSym.N { v: 1 }; },
         26 => { assert(lua_v.len > 1);
-                    if lua_as_Pk(lua_v[1]).kind != PK_VAR { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    if lua_as_Pk(lua_v[1]).kind != PrefixKind.Var { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
                     lua_val = LuaSym.N { v: 1 };
                 },
         27 => { assert(lua_v.len > 3);
-                    if lua_as_Pk(lua_v[3]).kind != PK_VAR { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
+                    if lua_as_Pk(lua_v[3]).kind != PrefixKind.Var { lua_fail(ctx, "syntax error: cannot assign to non-variable"); }
                     lua_val = LuaSym.N { v: lua_as_N(lua_v[1]).v + 1 };
                 },
         28 => { lua_val = LuaSym.N { v: 0 }; },
@@ -1191,16 +1221,16 @@ fn lua_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         82 => { lua_val = LuaSym.N { v: 1 }; },
         83 => { lua_val = LuaSym.N { v: 1 }; },
         84 => { lua_val = LuaSym.N { v: 1 }; },
-        85 => { lua_val = LuaSym.Pk { kind: PK_VAR }; },
-        86 => { lua_val = LuaSym.Pk { kind: PK_PAREN }; },
-        87 => { lua_val = LuaSym.Pk { kind: PK_VAR }; },
-        88 => { lua_val = LuaSym.Pk { kind: PK_VAR }; },
-        89 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
-        90 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
-        91 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
-        92 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
-        93 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
-        94 => { lua_val = LuaSym.Pk { kind: PK_CALL }; },
+        85 => { lua_val = LuaSym.Pk { kind: PrefixKind.Var }; },
+        86 => { lua_val = LuaSym.Pk { kind: PrefixKind.Paren }; },
+        87 => { lua_val = LuaSym.Pk { kind: PrefixKind.Var }; },
+        88 => { lua_val = LuaSym.Pk { kind: PrefixKind.Var }; },
+        89 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
+        90 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
+        91 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
+        92 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
+        93 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
+        94 => { lua_val = LuaSym.Pk { kind: PrefixKind.Call }; },
         95 => { lua_val = LuaSym.N { v: 1 }; },
         96 => { lua_val = LuaSym.N { v: 1 }; },
         97 => { assert(lua_v.len > 1); lua_val = lua_as_N(lua_v[1]); },

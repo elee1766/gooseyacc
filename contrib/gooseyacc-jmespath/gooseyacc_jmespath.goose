@@ -3,7 +3,11 @@
 namespace gooseyacc_jmespath;
 import std;
 
+enum JmUnaryOp { Not, Filter, ExpRef }
+enum JmBinOp { Pipe, Or, And, Eq, Ne, Lt, Le, Gt, Ge, Dot, Bracket }
+
 // Variable-mode JMESPath AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(ast.nodes)` / `from_bytes<JmNode..[>..]>`) with full child links.
 enum JmNode {
     Ident { start: u32, len: u32 },
     RawStr { start: u32, len: u32 },
@@ -12,17 +16,64 @@ enum JmNode {
     Wildcard,
     Flatten,
     Index { n: i64 },
-    Slice { has_s: bool, has_e: bool, has_step: bool },
-    Unary { op: u8, child: const JmNode..&<u32> },
-    Bin { op: u8, left: const JmNode..&<u32>, right: const JmNode..&<u32> },
-    Call { start: u32, len: u32, argc: varint },
-    List { count: varint },
-    Hash { count: varint },
+    Slice { has_s: bool, s: i64, has_e: bool, e: i64, has_step: bool, step: i64 },
+    Unary { op: JmUnaryOp, child: const JmNode..&<u32> },
+    Bin { op: JmBinOp, left: const JmNode..&<u32>, right: const JmNode..&<u32> },
+    Elem { item: const JmNode..&<u32>, next: const JmNode..&<u32>? },
+    HashEntry { kstart: u32, klen: u32, val: const JmNode..&<u32>, next: const JmNode..&<u32>? },
+    Call { start: u32, len: u32, args: const JmNode..&<u32>?, argc: varint },
+    List { first: const JmNode..&<u32>?, count: varint },
+    Hash { first: const JmNode..&<u32>?, count: varint },
 }
 
 root struct JmAst {
     nodes: JmNode..[>..]       = [],
     roots: const JmNode..&[>..] = [],
+}
+
+inline fn jm_span(src: const u8[:], n: const JmNode..&) -> const u8[:] {
+    match n {
+        Ident &x     => src[x.start..x.start + x.len],
+        RawStr &x    => src[x.start..x.start + x.len],
+        Lit &x       => src[x.start..x.start + x.len],
+        Call &x      => src[x.start..x.start + x.len],
+        HashEntry &x => src[x.kstart..x.kstart + x.klen],
+        _            => "",
+    }
+}
+
+checkfree inline fn enum_tag<E>(v: E) -> u64 {
+    var idx: u64 = 0;
+    const for <N, V> in variants<E> {
+        if v == V { return idx; }
+        idx += 1;
+    }
+    return 0;
+}
+
+checkfree inline fn walk_jm_opt(n: const JmNode..?) -> u64 {
+    guard n else { return 0; }
+    return walk_jmespath(n);
+}
+
+checkfree recursive fn walk_jmespath(n: const JmNode..&) -> u64 {
+    match n {
+        Ident &x     => 1 + (x.len as u64) * 31,
+        RawStr &x    => 2 + (x.len as u64) * 31,
+        Lit &x       => 3 + (x.len as u64) * 31,
+        Current      => 4,
+        Wildcard     => 5,
+        Flatten      => 6,
+        Index &x     => 7 + (x.n as u64) * 31,
+        Slice &x     => 8 + (x.s as u64) * 3 + (x.e as u64) * 5 + (x.step as u64) * 7,
+        Unary &x     => 9 + enum_tag(x.op) * 7 + walk_jmespath(x.child) * 3,
+        Bin &x       => 10 + enum_tag(x.op) * 7 + walk_jmespath(x.left) * 3 + walk_jmespath(x.right) * 5,
+        Elem &x      => 11 + walk_jmespath(x.item) * 3 + walk_jm_opt(x.next) * 5,
+        HashEntry &x => 12 + (x.klen as u64) * 7 + walk_jmespath(x.val) * 3 + walk_jm_opt(x.next) * 5,
+        Call &x      => 13 + (x.len as u64) * 7 + (x.argc as u64) * 11 + walk_jm_opt(x.args) * 3,
+        List &x      => 14 + (x.count as u64) * 11 + walk_jm_opt(x.first) * 3,
+        Hash &x      => 15 + (x.count as u64) * 13 + walk_jm_opt(x.first) * 3,
+    }
 }
 
 enum JmSym {
@@ -31,7 +82,7 @@ enum JmSym {
     Span { start: u32, len: u32 },
     Num { v: i64 },
     Node { r: JmNode..& },
-    Count { n: i64 },
+    List { head: JmNode..&?, n: i64 },
 
 }
 
@@ -56,10 +107,10 @@ inline fn jm_as_Node(s: JmSym) -> JmSym.Node {
     }
 }
 
-inline fn jm_as_Count(s: JmSym) -> JmSym.Count {
+inline fn jm_as_List(s: JmSym) -> JmSym.List {
     match s {
-        Count v => v,
-        _ => abort("jm: expected JmSym.Count"),
+        List v => v,
+        _ => abort("jm: expected JmSym.List"),
     }
 }
 
@@ -450,8 +501,8 @@ const jm_act: i8[256] = [
 ];
 
 const jm_pgo: i16[16] = [
-    0, 131, 0, 123, 117, 115, 113, 60, 28, 4,
-    6, 3, 109, 2, 0, 0,
+    0, 131, 0, 123, 117, 115, 113, 60, 2, 28,
+    4, 6, 3, 109, 0, 0,
 ];
 let JM_STATE_CAP = 128;
 let JM_ACT_CAP = 256;
@@ -463,8 +514,8 @@ const jm_r1: i8[64] = [
     3, 3, 3, 3, 3, 3, 3, 3, 3, 5,
     5, 5, 5, 5, 6, 6, 6, 6, 6, 7,
     7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-    7, 8, 8, 9, 9, 10, 10, 11, 11, 12,
-    12, 13, 13, 0,
+    7, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13, 8, 8, 0,
 ];
 let JM_PROD_CAP = 64;
 
@@ -479,17 +530,17 @@ const jm_r2: i8[64] = [
 ];
 
 const jm_chk: i16[128] = [
-    -32768, -1, -2, -4, 20, -3, -8, 6, 7, 22,
+    -32768, -1, -2, -4, 20, -3, -9, 6, 7, 22,
     23, 4, 24, 26, 28, 9, 10, 5, 17, 11,
     12, 13, 14, 18, 15, 19, 16, 21, -6, 28,
-    9, 10, -2, 24, -2, -10, -8, 4, -9, 8,
+    9, 10, -2, 24, -2, -11, -9, 4, -10, 8,
     -7, -2, 30, -2, -2, -2, -2, -2, -2, -2,
-    -2, -2, -2, -5, -8, 23, 4, 26, 28, 8,
-    23, -7, -2, -11, -12, -13, -2, 32, 25, 27,
+    -2, -2, -2, -5, -9, 23, 4, 26, 28, 8,
+    23, -7, -2, -12, -13, -8, -2, 32, 25, 27,
     31, 30, 29, 31, 29, 30, 29, 8, 30, 29,
-    24, -10, -9, 29, 29, 29, 29, 25, 31, -2,
-    -8, -2, -2, 8, 30, 30, 8, -11, 27, 29,
-    -13, 30, 30, 8, 8, 25, -2, 8, -32768, -32768,
+    24, -11, -10, 29, 29, 29, 29, 25, 31, -2,
+    -9, -2, -2, 8, 30, 30, 8, -12, 27, 29,
+    -8, 30, 30, 8, 8, 25, -2, 8, -32768, -32768,
     -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
     -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
 ];
@@ -784,66 +835,66 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 jm_val = jm_as_Node(jm_v[1]);
             },
         2 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
-        3 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '!', child: jm_as_Node(jm_v[2]).r }) }; },
-        4 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '|', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        5 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'o', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        6 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'a', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        7 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '=', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        8 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'n', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        9 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '<', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        10 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'l', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        11 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '>', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        12 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'g', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        3 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: jm_as_Node(jm_v[2]).r }) }; },
+        4 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        5 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        6 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        7 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        8 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        9 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        10 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        11 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        12 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
         13 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
-        14 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '.', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        15 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '[', left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[2]).r }) }; },
+        14 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        15 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[2]).r }) }; },
         16 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
         17 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.RawStr { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
         18 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
         19 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Current) }; },
         20 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        21 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, argc: jm_as_Count(jm_v[3]).n }) }; },
+        21 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
         22 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
-        23 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { count: jm_as_Count(jm_v[2]).n }) }; },
-        24 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { count: jm_as_Count(jm_v[2]).n }) }; },
+        23 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
+        24 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
         25 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
         26 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
         27 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
-        28 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '?', child: jm_as_Node(jm_v[2]).r }) }; },
+        28 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
         29 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
         30 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        31 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, argc: jm_as_Count(jm_v[3]).n }) }; },
-        32 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { count: jm_as_Count(jm_v[2]).n }) }; },
-        33 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { count: jm_as_Count(jm_v[2]).n }) }; },
+        31 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
+        32 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
+        33 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
         34 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
         35 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
         36 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
         37 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
-        38 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '?', child: jm_as_Node(jm_v[2]).r }) }; },
-        39 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: false }) }; },
-        40 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: false }) }; },
-        41 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: false }) }; },
-        42 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: false }) }; },
-        43 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: false }) }; },
-        44 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: false }) }; },
-        45 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: false }) }; },
-        46 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: false }) }; },
-        47 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: true }) }; },
-        48 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: true }) }; },
-        49 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: true }) }; },
-        50 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: true }) }; },
+        38 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
+        39 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        40 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        41 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
+        42 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
+        43 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        44 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        45 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
+        46 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
+        47 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[3]).v }) }; },
+        48 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
+        49 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
+        50 => { assert(jm_v.len > 5); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: true, step: jm_as_Num(jm_v[5]).v }) }; },
         51 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
         52 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
-        53 => { jm_val = JmSym.Count { n: 1 }; },
-        54 => { assert(jm_v.len > 1); jm_val = JmSym.Count { n: jm_as_Count(jm_v[1]).n + 1 }; },
-        55 => { jm_val = JmSym.Count { n: 1 }; },
-        56 => { assert(jm_v.len > 1); jm_val = JmSym.Count { n: jm_as_Count(jm_v[1]).n + 1 }; },
-        57 => { jm_val = JmSym.Count { n: 0 }; },
-        58 => { assert(jm_v.len > 1); jm_val = jm_as_Count(jm_v[1]); },
-        59 => { jm_val = JmSym.Count { n: 1 }; },
-        60 => { assert(jm_v.len > 1); jm_val = JmSym.Count { n: jm_as_Count(jm_v[1]).n + 1 }; },
-        61 => { jm_val = JmSym.Count { n: 1 }; },
-        62 => { jm_val = JmSym.Count { n: 1 }; },
+        53 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
+        54 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        55 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[1]).start, klen: jm_as_Span(jm_v[1]).len, val: jm_as_Node(jm_v[3]).r, next: null }), n: 1 }; },
+        56 => { assert(jm_v.len > 5); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[3]).start, klen: jm_as_Span(jm_v[3]).len, val: jm_as_Node(jm_v[5]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        57 => { jm_val = JmSym.List { head: null, n: 0 }; },
+        58 => { assert(jm_v.len > 1); jm_val = jm_as_List(jm_v[1]); },
+        59 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
+        60 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        61 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
+        62 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: jm_as_Node(jm_v[2]).r }) }; },
         _ => { if jm_rhs_len == 0 { jm_val = JmSym.Empty; } else { jm_set_val = false; } },
     }
         }

@@ -163,6 +163,23 @@ fn emit_template(g: Grammar&, cfg: Config&, dst: u8[>..]&, tpl: const u8[:]) {
                 i += 3;
                 continue;
             }
+            if i + 6 < n && tpl[i + 2] == 'X' && tpl[i + 3] == '_' {
+                if tpl[i + 4..i + 7] == "SIG" {
+                    dst.append(if g.lex_takes_ctx { "<L, C>(lex: L&, ctx: C&)" } else { "<L>(lex: L&)" });
+                    i += 7;
+                    continue;
+                }
+                if tpl[i + 4..i + 7] == "LEX" {
+                    dst.append(if g.lex_takes_ctx { "lex.lex(ctx)" } else { "lex.lex()" });
+                    i += 7;
+                    continue;
+                }
+                if tpl[i + 4..i + 7] == "ARG" {
+                    dst.append(if g.lex_takes_ctx { "lex, ctx" } else { "lex" });
+                    i += 7;
+                    continue;
+                }
+            }
         }
         dst.push(tpl[i]);
         i += 1;
@@ -298,8 +315,8 @@ fn $$P_error_message(state: i32, lookahead: i32) -> u8[>..] {
     return res;
 }
 
-inline fn $$P_lex1<L>(lex: L&) -> i32, i32, $$L {
-    let ch, lval = lex.lex();
+inline fn $$P_lex1$$X_SIG -> i32, i32, $$L {
+    let ch, lval = $$X_LEX;
     var tok: i32 = 0;
     if ch >= $$U_PRIVATE && ch < $$U_PRIVATE + $$P_tok2.len {
         tok = $$P_tok2[ch - $$U_PRIVATE];
@@ -349,7 +366,7 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         var $$P_n: i32 = $$P_pact[$$P_sidx];
         if $$P_n > $$U_FLAG {
             if $$P_char < 0 {
-                $$P_char, $$P_token, $$P_lval = $$P_lex1(lex);
+                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
             $$P_n += $$P_token;
             if $$P_n >= 0 && $$P_n < $$U_LAST {
@@ -374,7 +391,7 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         $$P_n = $$P_def[$$P_sidx];
         if $$P_n == -2 {
             if $$P_char < 0 {
-                $$P_char, $$P_token, $$P_lval = $$P_lex1(lex);
+                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
             var $$P_xi: u32 = 0;
             loop {

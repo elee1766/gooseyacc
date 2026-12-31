@@ -15,16 +15,50 @@ import std;
 //   - WebAssembly 3.0 annotations `(@id ...)` with balanced S-expression payloads
 //   - Both `--validate` (LALR) and `--validate-pull` (single-pass pull cursor) modes
 
-struct WatDoc {
-    forms: i32 = 0,
-    atoms: i32 = 0,
+// Variable-mode WAT S-expression AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.nodes)` / `from_bytes<WatNode..[>..]>`) with 4-byte `&<u32>` links.
+enum WatNode {
+    Atom { start: u32, len: u32 },
+    Str { start: u32, len: u32 },
+    Elem { item: const WatNode..&<u32>, next: const WatNode..&<u32>? },
+    List { first: const WatNode..&<u32>?, count: varint },
+}
+
+root struct WatDoc {
+    nodes: WatNode..[>..]       = [],
+    roots: const WatNode..&[>..] = [],
+    forms: i32                   = 0,
+    atoms: i32                   = 0,
+}
+
+inline fn wat_span(src: const u8[:], n: const WatNode..&) -> const u8[:] {
+    match n {
+        Atom &a => src[a.start..a.start + a.len],
+        Str &s  => src[s.start..s.start + s.len],
+        _       => "",
+    }
+}
+
+checkfree inline fn walk_wat_opt(n: const WatNode..?) -> u64 {
+    guard n else { return 0; }
+    return walk_wat(n);
+}
+
+checkfree recursive fn walk_wat(n: const WatNode..&) -> u64 {
+    match n {
+        Atom &a => 1 + (a.len as u64) * 31,
+        Str &s  => 2 + (s.len as u64) * 31,
+        Elem &e => 3 + walk_wat(e.item) * 3 + walk_wat_opt(e.next) * 5,
+        List &l => 4 + (l.count as u64) * 11 + walk_wat_opt(l.first) * 3,
+    }
 }
 
 enum WtSym {
     Empty,
 
     Span { start: u32, len: u32 },
-    Count { n: i32 },
+    Node { r: WatNode..& },
+    List { head: WatNode..&?, n: i64 },
 
 }
 
@@ -35,11 +69,23 @@ inline fn wt_as_Span(s: WtSym) -> WtSym.Span {
     }
 }
 
-inline fn wt_as_Count(s: WtSym) -> WtSym.Count {
+inline fn wt_as_Node(s: WtSym) -> WtSym.Node {
     match s {
-        Count v => v,
-        _ => abort("wt: expected WtSym.Count"),
+        Node v => v,
+        _ => abort("wt: expected WtSym.Node"),
     }
+}
+
+inline fn wt_as_List(s: WtSym) -> WtSym.List {
+    match s {
+        List v => v,
+        _ => abort("wt: expected WtSym.List"),
+    }
+}
+
+enum WtTok {
+    Empty,
+    Span { start: u32, len: u32 },
 }
 
 let ATOM = 57346;
@@ -129,9 +175,9 @@ fn set_err(l: WatLexer&, msg: const u8[:]) {
     l.err_msg.append(msg[..n]);
 }
 
-fn lex_err(l: WatLexer&, msg: const u8[:]) -> i32, WtSym {
+fn lex_err(l: WatLexer&, msg: const u8[:]) -> i32, WtTok {
     set_err(l, msg);
-    return '?', WtSym.Empty;
+    return '?', WtTok.Empty;
 }
 
 // Scan `"..."` starting at the opening `"` at `start`, returning the position after `"`, or 0 on error.
@@ -207,7 +253,7 @@ fn scan_quoted(l: WatLexer&, start: u32) -> u32, bool {
     return pos, false;
 }
 
-fn lex(l: WatLexer&) -> i32, WtSym {
+fn lex(l: WatLexer&) -> i32, WtTok {
     let src = l.src;
     let cls = l.cls;
     let n = src.len as! u32;
@@ -247,7 +293,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
     }
 
     l.pos = pos;
-    if pos >= n { return 0, WtSym.Empty; }
+    if pos >= n { return 0, WtTok.Empty; }
 
     let c = src[pos];
     if c == '(' {
@@ -264,7 +310,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
             l.annot_depth = l.paren_depth;
         }
         l.pos = pos + 1;
-        return '(', WtSym.Empty;
+        return '(', WtTok.Empty;
     }
     if c == ')' {
         if l.annot_depth > 0 && l.paren_depth == l.annot_depth {
@@ -272,26 +318,26 @@ fn lex(l: WatLexer&) -> i32, WtSym {
         }
         if l.paren_depth > 0 { l.paren_depth -= 1; }
         l.pos = pos + 1;
-        return ')', WtSym.Empty;
+        return ')', WtTok.Empty;
     }
     if c == '"' {
         let end, ok = scan_quoted(l, pos);
         if !ok {
             l.pos = end;
-            return '?', WtSym.Empty;
+            return '?', WtTok.Empty;
         }
         l.pos = end;
-        return STR_T, WtSym.Span { start: pos, len: end - pos };
+        return STR_T, WtTok.Span { start: pos, len: end - pos };
     }
     // Quoted identifier `$"..."` (WebAssembly 3.0) or quoted annotation `@"..."`
     if (c == '$' || (c == '@' && l.annot_depth > 0)) && pos + 1 < n && src[pos + 1] == '"' {
         let end, ok = scan_quoted(l, pos + 1);
         if !ok {
             l.pos = end;
-            return '?', WtSym.Empty;
+            return '?', WtTok.Empty;
         }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     // Inside annotation `(@...)`: any non-whitespace, non-paren, non-control token
@@ -315,7 +361,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
             end += 1;
         }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     // Normal WAT/WAST token (keyword, number, $id, memarg, etc.)
@@ -323,7 +369,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
         var end = pos + 1;
         while end < n && is_idchar(src[end]) { end += 1; }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     return lex_err(l, "illegal character");
@@ -403,14 +449,14 @@ const wt_act: i8[32] = [
 ];
 
 const wt_pgo: i8[4] = [
-    0, 12, 13, 8,
+    0, 8, 12, 13,
 ];
 let WT_STATE_CAP = 16;
 let WT_ACT_CAP = 32;
 let WT_PGO_CAP = 4;
 
 const wt_r1: i8[16] = [
-    0, 1, 1, 2, 2, 3, 3, 3, 3, 0,
+    0, 2, 2, 3, 3, 1, 1, 1, 1, 0,
     0, 0, 0, 0, 0, 0,
 ];
 let WT_PROD_CAP = 16;
@@ -421,8 +467,8 @@ const wt_r2: i8[16] = [
 ];
 
 const wt_chk: i16[16] = [
-    -32768, -1, -3, 4, 5, 6, -1, 7, -2, -3,
-    -3, 7, -32768, -32768, -32768, -32768,
+    -32768, -2, -1, 4, 5, 6, -2, 7, -3, -1,
+    -1, 7, -32768, -32768, -32768, -32768,
 ];
 
 const wt_def: i8[16] = [
@@ -544,7 +590,7 @@ fn wt_error_message(state: i32, lookahead: i32) -> u8[>..] {
     return res;
 }
 
-inline fn wt_lex1<L>(lex: L&) -> i32, i32, WtSym {
+inline fn wt_lex1<L>(lex: L&) -> i32, i32, WtTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
     if ch >= WT_PRIVATE && ch < WT_PRIVATE + wt_tok2.len {
@@ -578,11 +624,12 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var wt_states: u16[>..<] = [];
     var wt_vals: WtSym[>..<] = [];
     var wt_val: WtSym = WtSym.Empty;
-    var wt_lval: WtSym = WtSym.Empty;
+    var wt_lval: WtTok = WtTok.Empty;
     var wt_state: u32 = 0;
     var wt_char: i32 = -1;
     var wt_token: i32 = -1;
-    var wt_errflag: i32 = 0;    wt_states.push(0);
+    var wt_errflag: i32 = 0;     if false { wt_vals.push(WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }); } 
+    wt_states.push(0);
     wt_vals.push(WtSym.Empty);
 
     loop {
@@ -603,7 +650,10 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if wt_errflag > 0 {
                         wt_errflag -= 1;
                     }
-                    wt_states.push(wt_state as! u16);                    wt_vals.push(wt_lval);                    continue;
+                    wt_states.push(wt_state as! u16);                    wt_vals.push(match wt_lval {
+                        Empty => WtSym.Empty,
+                        Span v => WtSym.Span { start: v.start, len: v.len },
+                    });                    continue;
                 }
             }
         }
@@ -685,14 +735,18 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         match wt_nt {
 
-        1 => { wt_val = WtSym.Count { n: 0 }; },
-        2 => { assert(wt_v.len > 2); ctx.forms += 1; wt_val = WtSym.Count { n: wt_as_Count(wt_v[2]).n + 1 }; },
-        3 => { wt_val = WtSym.Count { n: 1 }; },
-        4 => { assert(wt_v.len > 1); wt_val = WtSym.Count { n: wt_as_Count(wt_v[1]).n + 1 }; },
-        5 => { ctx.atoms += 1; wt_val = WtSym.Count { n: 1 }; },
-        6 => { ctx.atoms += 1; wt_val = WtSym.Count { n: 1 }; },
-        7 => { wt_val = WtSym.Count { n: 1 }; },
-        8 => { assert(wt_v.len > 2); wt_val = WtSym.Count { n: wt_as_Count(wt_v[2]).n + 1 }; },
+        1 => { wt_val = WtSym.List { head: null, n: 0 }; },
+        2 => { assert(wt_v.len > 2);
+                ctx.forms += 1;
+                ctx.roots.push(wt_as_Node(wt_v[1]).r);
+                wt_val = WtSym.List { head: wt_as_Node(wt_v[1]).r, n: wt_as_List(wt_v[2]).n + 1 };
+            },
+        3 => { assert(wt_v.len > 1); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[1]).r, next: null }), n: 1 }; },
+        4 => { assert(wt_v.len > 2); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[2]).r, next: wt_as_List(wt_v[1]).head }), n: wt_as_List(wt_v[1]).n + 1 }; },
+        5 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Atom { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
+        6 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Str { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
+        7 => { wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }; },
+        8 => { assert(wt_v.len > 2); wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: wt_as_List(wt_v[2]).head, count: wt_as_List(wt_v[2]).n }) }; },
         _ => { if wt_rhs_len == 0 { wt_val = WtSym.Empty; } else { wt_set_val = false; } },
     }
         }
@@ -785,10 +839,17 @@ inline fn wt_skip_ws(cls: const u8[:], start: u32) -> u32 {
     return pos as! u32;
 }
 
+inline fn wt_tok_as_Span(s: WtTok) -> WtTok.Span {
+    match s {
+        Span v => v,
+        _ => abort("wt: expected WtTok.Span"),
+    }
+}
+
 struct WtPull<L> {
     lex: L,
     tok: i32 = -1,
-    lval: WtSym = WtSym.Empty,
+    lval: WtTok = WtTok.Empty,
     depth: i32 = 0,
     max_depth: i32 = 1000,
     had_err: bool = false,
@@ -820,7 +881,7 @@ inline fn wt_pull_consume<L>(p: WtPull<L>&) {
     p.tok = -1;
 }
 
-inline fn wt_pull_next<L>(p: WtPull<L>&) -> i32, WtSym {
+inline fn wt_pull_next<L>(p: WtPull<L>&) -> i32, WtTok {
     let tk = wt_pull_peek(p);
     let lv = p.lval;
     p.tok = -1;
@@ -862,16 +923,6 @@ inline fn wt_each_list_items<L, F>(p: WtPull<L>&) -> bool {
     }
 }
 
-recursive fn wt_skip_script<L>(p: WtPull<L>&) -> bool {
-    let tk = wt_pull_peek(p);
-    if tk == ATOM || tk == STR_T || tk == '(' {
-        guard wt_skip_item(p) else { return false; }
-        guard wt_skip_script(p) else { return false; }
-        return true;
-    }
-    return true;
-}
-
 recursive fn wt_skip_item<L>(p: WtPull<L>&) -> bool {
     let tk = wt_pull_peek(p);
     if tk == ATOM || tk == STR_T {
@@ -883,5 +934,15 @@ recursive fn wt_skip_item<L>(p: WtPull<L>&) -> bool {
     }
     wt_pull_fail(p, "expected item");
     return false;
+}
+
+recursive fn wt_skip_script<L>(p: WtPull<L>&) -> bool {
+    let tk = wt_pull_peek(p);
+    if tk == ATOM || tk == STR_T || tk == '(' {
+        guard wt_skip_item(p) else { return false; }
+        guard wt_skip_script(p) else { return false; }
+        return true;
+    }
+    return true;
 }
 

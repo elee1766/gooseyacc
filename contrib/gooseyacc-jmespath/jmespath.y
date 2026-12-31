@@ -2,7 +2,11 @@
 namespace gooseyacc_jmespath;
 import std;
 
+enum JmUnaryOp { Not, Filter, ExpRef }
+enum JmBinOp { Pipe, Or, And, Eq, Ne, Lt, Le, Gt, Ge, Dot, Bracket }
+
 // Variable-mode JMESPath AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(ast.nodes)` / `from_bytes<JmNode..[>..]>`) with full child links.
 enum JmNode {
     Ident { start: u32, len: u32 },
     RawStr { start: u32, len: u32 },
@@ -11,17 +15,64 @@ enum JmNode {
     Wildcard,
     Flatten,
     Index { n: i64 },
-    Slice { has_s: bool, has_e: bool, has_step: bool },
-    Unary { op: u8, child: const JmNode..&<u32> },
-    Bin { op: u8, left: const JmNode..&<u32>, right: const JmNode..&<u32> },
-    Call { start: u32, len: u32, argc: varint },
-    List { count: varint },
-    Hash { count: varint },
+    Slice { has_s: bool, s: i64, has_e: bool, e: i64, has_step: bool, step: i64 },
+    Unary { op: JmUnaryOp, child: const JmNode..&<u32> },
+    Bin { op: JmBinOp, left: const JmNode..&<u32>, right: const JmNode..&<u32> },
+    Elem { item: const JmNode..&<u32>, next: const JmNode..&<u32>? },
+    HashEntry { kstart: u32, klen: u32, val: const JmNode..&<u32>, next: const JmNode..&<u32>? },
+    Call { start: u32, len: u32, args: const JmNode..&<u32>?, argc: varint },
+    List { first: const JmNode..&<u32>?, count: varint },
+    Hash { first: const JmNode..&<u32>?, count: varint },
 }
 
 root struct JmAst {
     nodes: JmNode..[>..]       = [],
     roots: const JmNode..&[>..] = [],
+}
+
+inline fn jm_span(src: const u8[:], n: const JmNode..&) -> const u8[:] {
+    match n {
+        Ident &x     => src[x.start..x.start + x.len],
+        RawStr &x    => src[x.start..x.start + x.len],
+        Lit &x       => src[x.start..x.start + x.len],
+        Call &x      => src[x.start..x.start + x.len],
+        HashEntry &x => src[x.kstart..x.kstart + x.klen],
+        _            => "",
+    }
+}
+
+checkfree inline fn enum_tag<E>(v: E) -> u64 {
+    var idx: u64 = 0;
+    const for <N, V> in variants<E> {
+        if v == V { return idx; }
+        idx += 1;
+    }
+    return 0;
+}
+
+checkfree inline fn walk_jm_opt(n: const JmNode..?) -> u64 {
+    guard n else { return 0; }
+    return walk_jmespath(n);
+}
+
+checkfree recursive fn walk_jmespath(n: const JmNode..&) -> u64 {
+    match n {
+        Ident &x     => 1 + (x.len as u64) * 31,
+        RawStr &x    => 2 + (x.len as u64) * 31,
+        Lit &x       => 3 + (x.len as u64) * 31,
+        Current      => 4,
+        Wildcard     => 5,
+        Flatten      => 6,
+        Index &x     => 7 + (x.n as u64) * 31,
+        Slice &x     => 8 + (x.s as u64) * 3 + (x.e as u64) * 5 + (x.step as u64) * 7,
+        Unary &x     => 9 + enum_tag(x.op) * 7 + walk_jmespath(x.child) * 3,
+        Bin &x       => 10 + enum_tag(x.op) * 7 + walk_jmespath(x.left) * 3 + walk_jmespath(x.right) * 5,
+        Elem &x      => 11 + walk_jmespath(x.item) * 3 + walk_jm_opt(x.next) * 5,
+        HashEntry &x => 12 + (x.klen as u64) * 7 + walk_jmespath(x.val) * 3 + walk_jm_opt(x.next) * 5,
+        Call &x      => 13 + (x.len as u64) * 7 + (x.argc as u64) * 11 + walk_jm_opt(x.args) * 3,
+        List &x      => 14 + (x.count as u64) * 11 + walk_jm_opt(x.first) * 3,
+        Hash &x      => 15 + (x.count as u64) * 13 + walk_jm_opt(x.first) * 3,
+    }
 }
 %}
 
@@ -29,7 +80,7 @@ root struct JmAst {
     Span { start: u32, len: u32 },
     Num { v: i64 },
     Node { r: JmNode..& },
-    Count { n: i64 },
+    List { head: JmNode..&?, n: i64 },
 }
 
 %init { if false { jm_vals.push(JmSym.Node { r: ctx.nodes.push(JmNode.Current) }); } }
@@ -46,9 +97,9 @@ root struct JmAst {
 %left EQ NE '<' LE '>' GE
 %right '!'
 
-%type <Node> doc expr primary postfix rhs_dot bracket_spec slice_spec
+%type <Node> doc expr primary postfix rhs_dot bracket_spec slice_spec func_arg
 %type <Span> ident
-%type <Count> expr_list keyval_list opt_args arg_list func_arg
+%type <List> expr_list keyval_list opt_args arg_list
 
 %%
 
@@ -61,22 +112,22 @@ doc:
 
 expr:
     postfix                         { $$ = $1; }
-    | '!' expr                      { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '!', child: $2.r }) }; }
-    | expr '|' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '|', left: $1.r, right: $3.r }) }; }
-    | expr OR expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'o', left: $1.r, right: $3.r }) }; }
-    | expr AND expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'a', left: $1.r, right: $3.r }) }; }
-    | expr EQ expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '=', left: $1.r, right: $3.r }) }; }
-    | expr NE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'n', left: $1.r, right: $3.r }) }; }
-    | expr '<' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '<', left: $1.r, right: $3.r }) }; }
-    | expr LE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'l', left: $1.r, right: $3.r }) }; }
-    | expr '>' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '>', left: $1.r, right: $3.r }) }; }
-    | expr GE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: 'g', left: $1.r, right: $3.r }) }; }
+    | '!' expr                      { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: $2.r }) }; }
+    | expr '|' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: $1.r, right: $3.r }) }; }
+    | expr OR expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: $1.r, right: $3.r }) }; }
+    | expr AND expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: $1.r, right: $3.r }) }; }
+    | expr EQ expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: $1.r, right: $3.r }) }; }
+    | expr NE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: $1.r, right: $3.r }) }; }
+    | expr '<' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: $1.r, right: $3.r }) }; }
+    | expr LE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: $1.r, right: $3.r }) }; }
+    | expr '>' expr                 { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: $1.r, right: $3.r }) }; }
+    | expr GE expr                  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: $1.r, right: $3.r }) }; }
     ;
 
 postfix:
     primary                         { $$ = $1; }
-    | postfix '.' rhs_dot           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '.', left: $1.r, right: $3.r }) }; }
-    | postfix bracket_spec          { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: '[', left: $1.r, right: $2.r }) }; }
+    | postfix '.' rhs_dot           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: $1.r, right: $3.r }) }; }
+    | postfix bracket_spec          { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: $1.r, right: $2.r }) }; }
     ;
 
 primary:
@@ -85,22 +136,22 @@ primary:
     | LITERAL                       { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: $1.start, len: $1.len }) }; }
     | '@'                           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Current) }; }
     | '*'                           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; }
-    | UNQUOTED_IDENT '(' opt_args ')' { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: $1.start, len: $1.len, argc: $3.n }) }; }
+    | UNQUOTED_IDENT '(' opt_args ')' { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: $1.start, len: $1.len, args: $3.head, argc: $3.n }) }; }
     | '(' expr ')'                  { $$ = $2; }
-    | '{' keyval_list '}'           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { count: $2.n }) }; }
-    | '[' expr_list ']'             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.List { count: $2.n }) }; }
+    | '{' keyval_list '}'           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: $2.head, count: $2.n }) }; }
+    | '[' expr_list ']'             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: $2.head, count: $2.n }) }; }
     | '[' NUMBER ']'                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: $2.v }) }; }
     | '[' slice_spec ']'            { $$ = $2; }
     | FLATTEN                       { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; }
-    | FILTER expr ']'               { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '?', child: $2.r }) }; }
+    | FILTER expr ']'               { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: $2.r }) }; }
     ;
 
 rhs_dot:
     ident                           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: $1.start, len: $1.len }) }; }
     | '*'                           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; }
-    | UNQUOTED_IDENT '(' opt_args ')' { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: $1.start, len: $1.len, argc: $3.n }) }; }
-    | '{' keyval_list '}'           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { count: $2.n }) }; }
-    | '[' expr_list ']'             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.List { count: $2.n }) }; }
+    | UNQUOTED_IDENT '(' opt_args ')' { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: $1.start, len: $1.len, args: $3.head, argc: $3.n }) }; }
+    | '{' keyval_list '}'           { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: $2.head, count: $2.n }) }; }
+    | '[' expr_list ']'             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: $2.head, count: $2.n }) }; }
     ;
 
 bracket_spec:
@@ -108,22 +159,22 @@ bracket_spec:
     | '[' '*' ']'                   { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; }
     | '[' slice_spec ']'            { $$ = $2; }
     | FLATTEN                       { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; }
-    | FILTER expr ']'               { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: '?', child: $2.r }) }; }
+    | FILTER expr ']'               { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: $2.r }) }; }
     ;
 
 slice_spec:
-    ':'                             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: false }) }; }
-    | NUMBER ':'                    { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: false }) }; }
-    | ':' NUMBER                    { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: false }) }; }
-    | NUMBER ':' NUMBER             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: false }) }; }
-    | ':' ':'                       { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: false }) }; }
-    | NUMBER ':' ':'                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: false }) }; }
-    | ':' NUMBER ':'                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: false }) }; }
-    | NUMBER ':' NUMBER ':'         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: false }) }; }
-    | ':' ':' NUMBER                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: false, has_step: true }) }; }
-    | NUMBER ':' ':' NUMBER         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: false, has_step: true }) }; }
-    | ':' NUMBER ':' NUMBER         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, has_e: true, has_step: true }) }; }
-    | NUMBER ':' NUMBER ':' NUMBER  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, has_e: true, has_step: true }) }; }
+    ':'                             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; }
+    | NUMBER ':'                    { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: false, e: 0, has_step: false, step: 0 }) }; }
+    | ':' NUMBER                    { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: $2.v, has_step: false, step: 0 }) }; }
+    | NUMBER ':' NUMBER             { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: true, e: $3.v, has_step: false, step: 0 }) }; }
+    | ':' ':'                       { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; }
+    | NUMBER ':' ':'                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: false, e: 0, has_step: false, step: 0 }) }; }
+    | ':' NUMBER ':'                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: $2.v, has_step: false, step: 0 }) }; }
+    | NUMBER ':' NUMBER ':'         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: true, e: $3.v, has_step: false, step: 0 }) }; }
+    | ':' ':' NUMBER                { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: $3.v }) }; }
+    | NUMBER ':' ':' NUMBER         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: false, e: 0, has_step: true, step: $4.v }) }; }
+    | ':' NUMBER ':' NUMBER         { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: $2.v, has_step: true, step: $4.v }) }; }
+    | NUMBER ':' NUMBER ':' NUMBER  { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: $1.v, has_e: true, e: $3.v, has_step: true, step: $5.v }) }; }
     ;
 
 ident:
@@ -132,28 +183,28 @@ ident:
     ;
 
 expr_list:
-    expr                            { $$ = JmSym.Count { n: 1 }; }
-    | expr_list ',' expr            { $$ = JmSym.Count { n: $1.n + 1 }; }
+    expr                            { $$ = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: $1.r, next: null }), n: 1 }; }
+    | expr_list ',' expr            { $$ = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: $3.r, next: $1.head }), n: $1.n + 1 }; }
     ;
 
 keyval_list:
-    ident ':' expr                  { $$ = JmSym.Count { n: 1 }; }
-    | keyval_list ',' ident ':' expr { $$ = JmSym.Count { n: $1.n + 1 }; }
+    ident ':' expr                  { $$ = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: $1.start, klen: $1.len, val: $3.r, next: null }), n: 1 }; }
+    | keyval_list ',' ident ':' expr { $$ = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: $3.start, klen: $3.len, val: $5.r, next: $1.head }), n: $1.n + 1 }; }
     ;
 
 opt_args:
-    /* empty */                     { $$ = JmSym.Count { n: 0 }; }
+    /* empty */                     { $$ = JmSym.List { head: null, n: 0 }; }
     | arg_list                      { $$ = $1; }
     ;
 
 arg_list:
-    func_arg                        { $$ = JmSym.Count { n: 1 }; }
-    | arg_list ',' func_arg         { $$ = JmSym.Count { n: $1.n + 1 }; }
+    func_arg                        { $$ = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: $1.r, next: null }), n: 1 }; }
+    | arg_list ',' func_arg         { $$ = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: $3.r, next: $1.head }), n: $1.n + 1 }; }
     ;
 
 func_arg:
-    expr                            { $$ = JmSym.Count { n: 1 }; }
-    | '&' expr                      { $$ = JmSym.Count { n: 1 }; }
+    expr                            { $$ = $1; }
+    | '&' expr                      { $$ = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: $2.r }) }; }
     ;
 
 %%

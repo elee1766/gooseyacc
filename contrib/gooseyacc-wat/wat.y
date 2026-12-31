@@ -14,40 +14,81 @@ import std;
 //   - WebAssembly 3.0 annotations `(@id ...)` with balanced S-expression payloads
 //   - Both `--validate` (LALR) and `--validate-pull` (single-pass pull cursor) modes
 
-struct WatDoc {
-    forms: i32 = 0,
-    atoms: i32 = 0,
+// Variable-mode WAT S-expression AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.nodes)` / `from_bytes<WatNode..[>..]>`) with 4-byte `&<u32>` links.
+enum WatNode {
+    Atom { start: u32, len: u32 },
+    Str { start: u32, len: u32 },
+    Elem { item: const WatNode..&<u32>, next: const WatNode..&<u32>? },
+    List { first: const WatNode..&<u32>?, count: varint },
+}
+
+root struct WatDoc {
+    nodes: WatNode..[>..]       = [],
+    roots: const WatNode..&[>..] = [],
+    forms: i32                   = 0,
+    atoms: i32                   = 0,
+}
+
+inline fn wat_span(src: const u8[:], n: const WatNode..&) -> const u8[:] {
+    match n {
+        Atom &a => src[a.start..a.start + a.len],
+        Str &s  => src[s.start..s.start + s.len],
+        _       => "",
+    }
+}
+
+checkfree inline fn walk_wat_opt(n: const WatNode..?) -> u64 {
+    guard n else { return 0; }
+    return walk_wat(n);
+}
+
+checkfree recursive fn walk_wat(n: const WatNode..&) -> u64 {
+    match n {
+        Atom &a => 1 + (a.len as u64) * 31,
+        Str &s  => 2 + (s.len as u64) * 31,
+        Elem &e => 3 + walk_wat(e.item) * 3 + walk_wat_opt(e.next) * 5,
+        List &l => 4 + (l.count as u64) * 11 + walk_wat_opt(l.first) * 3,
+    }
 }
 %}
 
 %union {
     Span { start: u32, len: u32 },
-    Count { n: i32 },
+    Node { r: WatNode..& },
+    List { head: WatNode..&?, n: i64 },
 }
+
+%init { if false { wt_vals.push(WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }); } }
 
 %scan ws = ' ' | '\t' | '\n' | '\r'
 
 %token <Span> ATOM STR_T
 
-%type <Count> script list_items item
+%type <Node> item
+%type <List> script list_items
 
 %%
 
 script
-    : /* empty */ { $$ = WtSym.Count { n: 0 }; }
-    | item script { ctx.forms += 1; $$ = WtSym.Count { n: $2.n + 1 }; }
+    : /* empty */ { $$ = WtSym.List { head: null, n: 0 }; }
+    | item script {
+        ctx.forms += 1;
+        ctx.roots.push($1.r);
+        $$ = WtSym.List { head: $1.r, n: $2.n + 1 };
+    }
     ;
 
 list_items
-    : item            { $$ = WtSym.Count { n: 1 }; }
-    | list_items item { $$ = WtSym.Count { n: $1.n + 1 }; }
+    : item            { $$ = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: $1.r, next: null }), n: 1 }; }
+    | list_items item { $$ = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: $2.r, next: $1.head }), n: $1.n + 1 }; }
     ;
 
 item
-    : ATOM               { ctx.atoms += 1; $$ = WtSym.Count { n: 1 }; }
-    | STR_T              { ctx.atoms += 1; $$ = WtSym.Count { n: 1 }; }
-    | '(' ')'            { $$ = WtSym.Count { n: 1 }; }
-    | '(' list_items ')' { $$ = WtSym.Count { n: $2.n + 1 }; }
+    : ATOM               { ctx.atoms += 1; $$ = WtSym.Node { r: ctx.nodes.push(WatNode.Atom { start: $1.start, len: $1.len }) }; }
+    | STR_T              { ctx.atoms += 1; $$ = WtSym.Node { r: ctx.nodes.push(WatNode.Str { start: $1.start, len: $1.len }) }; }
+    | '(' ')'            { $$ = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }; }
+    | '(' list_items ')' { $$ = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: $2.head, count: $2.n }) }; }
     ;
 
 %%
@@ -122,9 +163,9 @@ fn set_err(l: WatLexer&, msg: const u8[:]) {
     l.err_msg.append(msg[..n]);
 }
 
-fn lex_err(l: WatLexer&, msg: const u8[:]) -> i32, WtSym {
+fn lex_err(l: WatLexer&, msg: const u8[:]) -> i32, WtTok {
     set_err(l, msg);
-    return '?', WtSym.Empty;
+    return '?', WtTok.Empty;
 }
 
 // Scan `"..."` starting at the opening `"` at `start`, returning the position after `"`, or 0 on error.
@@ -200,7 +241,7 @@ fn scan_quoted(l: WatLexer&, start: u32) -> u32, bool {
     return pos, false;
 }
 
-fn lex(l: WatLexer&) -> i32, WtSym {
+fn lex(l: WatLexer&) -> i32, WtTok {
     let src = l.src;
     let cls = l.cls;
     let n = src.len as! u32;
@@ -240,7 +281,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
     }
 
     l.pos = pos;
-    if pos >= n { return 0, WtSym.Empty; }
+    if pos >= n { return 0, WtTok.Empty; }
 
     let c = src[pos];
     if c == '(' {
@@ -257,7 +298,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
             l.annot_depth = l.paren_depth;
         }
         l.pos = pos + 1;
-        return '(', WtSym.Empty;
+        return '(', WtTok.Empty;
     }
     if c == ')' {
         if l.annot_depth > 0 && l.paren_depth == l.annot_depth {
@@ -265,26 +306,26 @@ fn lex(l: WatLexer&) -> i32, WtSym {
         }
         if l.paren_depth > 0 { l.paren_depth -= 1; }
         l.pos = pos + 1;
-        return ')', WtSym.Empty;
+        return ')', WtTok.Empty;
     }
     if c == '"' {
         let end, ok = scan_quoted(l, pos);
         if !ok {
             l.pos = end;
-            return '?', WtSym.Empty;
+            return '?', WtTok.Empty;
         }
         l.pos = end;
-        return STR_T, WtSym.Span { start: pos, len: end - pos };
+        return STR_T, WtTok.Span { start: pos, len: end - pos };
     }
     // Quoted identifier `$"..."` (WebAssembly 3.0) or quoted annotation `@"..."`
     if (c == '$' || (c == '@' && l.annot_depth > 0)) && pos + 1 < n && src[pos + 1] == '"' {
         let end, ok = scan_quoted(l, pos + 1);
         if !ok {
             l.pos = end;
-            return '?', WtSym.Empty;
+            return '?', WtTok.Empty;
         }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     // Inside annotation `(@...)`: any non-whitespace, non-paren, non-control token
@@ -308,7 +349,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
             end += 1;
         }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     // Normal WAT/WAST token (keyword, number, $id, memarg, etc.)
@@ -316,7 +357,7 @@ fn lex(l: WatLexer&) -> i32, WtSym {
         var end = pos + 1;
         while end < n && is_idchar(src[end]) { end += 1; }
         l.pos = end;
-        return ATOM, WtSym.Span { start: pos, len: end - pos };
+        return ATOM, WtTok.Span { start: pos, len: end - pos };
     }
 
     return lex_err(l, "illegal character");

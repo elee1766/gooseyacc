@@ -14,24 +14,55 @@ import std;
 //   - Full Executable Document + Type System Definition + Type System Extension
 //   - Validates directive location names against the GraphQL spec
 
-struct GqlDoc {
-    src:     const u8[:] = "",
-    defs:    i32 = 0,
-    sem_err: bool = false,
-    err_msg: u8[>..] = "",
+enum GqlOpType { Query, Mutation, Subscription }
+
+// Variable-mode top-level GraphQL AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.items)` / `from_bytes<GqlDef..[>..]>`).
+enum GqlDef {
+    ShorthandQuery,
+    Operation { op: GqlOpType, name_off: i32 },
+    Fragment { name_off: i32, on_off: i32 },
+    Schema,
+    Scalar { name_off: i32 },
+    Object { name_off: i32 },
+    Interface { name_off: i32 },
+    Union { name_off: i32 },
+    Enum { name_off: i32 },
+    Input { name_off: i32 },
+    Directive { name_off: i32 },
+    Extend { name_off: i32 },
+}
+
+root struct GqlDoc {
+    src:     const u8[:]  = "",
+    items:   GqlDef..[>..] = [],
+    defs:    i32          = 0,
+    sem_err: bool         = false,
+    err_msg: u8[..128]    = "",
 }
 
 fn is_ident_cont(c: u8) -> bool {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
-fn check_dir_loc(doc: GqlDoc&, off: i32) -> bool {
-    if off < 0 { return false; }
+inline fn gql_ident(src: const u8[:], off: i32) -> const u8[:] {
+    if off < 0 { return ""; }
     var end = off;
-    while end < doc.src.len && is_ident_cont(doc.src[end]) {
-        end += 1;
+    while end < src.len && is_ident_cont(src[end]) { end += 1; }
+    return src[off..end];
+}
+
+fn gql_fail(doc: GqlDoc&, msg: const u8[:]) {
+    if !doc.sem_err {
+        doc.sem_err = true;
+        doc.err_msg.clear();
+        let n = if msg.len > 128 { 128 } else { msg.len };
+        doc.err_msg.append(msg[..n]);
     }
-    let s = doc.src[off..end];
+}
+
+fn check_dir_loc(doc: const GqlDoc&, off: i32) -> bool {
+    let s = gql_ident(doc.src, off);
     return s == "QUERY" || s == "MUTATION" || s == "SUBSCRIPTION" || s == "FIELD"
         || s == "FRAGMENT_DEFINITION" || s == "FRAGMENT_SPREAD" || s == "INLINE_FRAGMENT"
         || s == "VARIABLE_DEFINITION" || s == "SCHEMA" || s == "SCALAR" || s == "OBJECT"
@@ -44,6 +75,7 @@ fn check_dir_loc(doc: GqlDoc&, off: i32) -> bool {
 %union {
     N { v: i32 },
     Off { off: i32 },
+    Op { k: GqlOpType },
 }
 
 %scan ws = ' ' | '\t' | '\n' | '\r' | ','
@@ -67,7 +99,7 @@ fn check_dir_loc(doc: GqlDoc&, off: i32) -> bool {
 %type <N> value list_value values object_value object_fields object_field
 %type <N> const_value const_list_value const_values const_object_value const_object_fields const_object_field
 %type <N> opt_selection_set
-%type <N> op_type
+%type <Op> op_type
 %type <N> root_op_defs root_op_def_list root_op_def opt_root_op_defs
 %type <N> opt_implements implements_interfaces opt_amp named_type_amp_list
 %type <N> opt_fields_def fields_def field_def_list field_def
@@ -97,7 +129,7 @@ definitions
     ;
 
 definition
-    : selection_set          { $$ = GqlSym.N { v: 1 }; }
+    : selection_set          { ctx.items.push(GqlDef.ShorthandQuery); $$ = GqlSym.N { v: 1 }; }
     | opt_desc described_def { $$ = GqlSym.N { v: 1 }; }
     | type_system_extension  { $$ = GqlSym.N { v: 1 }; }
     ;
@@ -109,68 +141,68 @@ opt_desc
 
 described_def
     : op_type opt_var_defs opt_directives selection_set
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Operation { op: $1.k, name_off: -1 }); $$ = GqlSym.N { v: 1 }; }
     | op_type name opt_var_defs opt_directives selection_set
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Operation { op: $1.k, name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_FRAGMENT fragment_name KW_ON name opt_directives selection_set
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Fragment { name_off: $2.off, on_off: $4.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_SCHEMA opt_directives_const root_op_defs
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Schema); $$ = GqlSym.N { v: 1 }; }
     | KW_SCALAR name opt_directives_const
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Scalar { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_TYPE name opt_implements opt_directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Object { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_INTERFACE name opt_implements opt_directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Interface { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_UNION name opt_directives_const opt_union_members
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Union { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_ENUM name opt_directives_const opt_enum_vals_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Enum { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_INPUT name opt_directives_const opt_input_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Input { name_off: $2.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_DIRECTIVE '@' name opt_args_def opt_directives_const opt_repeatable KW_ON directive_locations
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Directive { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     ;
 
 type_system_extension
     : KW_EXTEND KW_SCHEMA directives_const opt_root_op_defs
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: -1 }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_SCHEMA root_op_defs
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: -1 }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_SCALAR name directives_const
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_TYPE name implements_interfaces opt_directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_TYPE name directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_TYPE name fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_INTERFACE name implements_interfaces opt_directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_INTERFACE name directives_const opt_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_INTERFACE name fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_UNION name directives_const opt_union_members
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_UNION name union_members
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_ENUM name directives_const opt_enum_vals_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_ENUM name enum_vals_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_INPUT name directives_const opt_input_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_INPUT name input_fields_def
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $3.off }); $$ = GqlSym.N { v: 1 }; }
     | KW_EXTEND KW_DIRECTIVE '@' name directives_const
-        { $$ = GqlSym.N { v: 1 }; }
+        { ctx.items.push(GqlDef.Extend { name_off: $4.off }); $$ = GqlSym.N { v: 1 }; }
     ;
 
 op_type
-    : KW_QUERY        { $$ = GqlSym.N { v: 1 }; }
-    | KW_MUTATION     { $$ = GqlSym.N { v: 2 }; }
-    | KW_SUBSCRIPTION { $$ = GqlSym.N { v: 3 }; }
+    : KW_QUERY        { $$ = GqlSym.Op { k: GqlOpType.Query }; }
+    | KW_MUTATION     { $$ = GqlSym.Op { k: GqlOpType.Mutation }; }
+    | KW_SUBSCRIPTION { $$ = GqlSym.Op { k: GqlOpType.Subscription }; }
     ;
 
 /* --- Executable grammar -------------------------------------------------- */
@@ -868,9 +900,10 @@ fn parse_graphql(src: const u8[:], doc: GqlDoc&) -> bool, u8[>..] {
     cls.resize(src.len, 0);
     gql_scan_build(src, cls);
     doc.src = src;
+    doc.items.clear();
     doc.defs = 0;
     doc.sem_err = false;
-    doc.err_msg = "";
+    doc.err_msg.clear();
     var l = GqlLexer {
         src:     src,
         cls:     cls,

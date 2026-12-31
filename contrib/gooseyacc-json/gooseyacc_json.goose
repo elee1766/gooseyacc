@@ -24,6 +24,52 @@ root struct JsonDoc {
     roots: const Json..&[>..] = [],
 }
 
+// Idiomatic DOM query helpers on `Json..&` (members/elements are stored in reverse parse order).
+inline fn json_root(doc: const JsonDoc&) -> const Json..&? {
+    if doc.roots.len == 0 { return null; }
+    return doc.roots[0];
+}
+
+inline fn json_str(src: const u8[:], v: const Json..&) -> const u8[:] {
+    match v { Str &s => src[s.start..s.start + s.len], _ => "" }
+}
+
+fn json_get(src: const u8[:], obj: const Json..&, key: const u8[:]) -> const Json..&? {
+    var cur: const Json..&? = match obj { Obj &o => o.first, _ => null };
+    while cur {
+        match cur {
+            Member &m => {
+                if src[m.kstart..m.kstart + m.klen] == key { return m.val; }
+                cur .= m.next;
+            },
+            _ => { break; },
+        }
+    }
+    return null;
+}
+
+fn json_at(arr: const Json..&, idx: i64) -> const Json..&? {
+    var cur: const Json..&? = null;
+    var count: i64 = 0;
+    match arr {
+        Arr &a => { cur .= a.first; count = a.count; },
+        _      => { return null; },
+    }
+    if idx < 0 || idx >= count { return null; }
+    var skip = count - 1 - idx;
+    while cur {
+        match cur {
+            Elem &e => {
+                if skip == 0 { return e.val; }
+                skip -= 1;
+                cur .= e.next;
+            },
+            _ => { break; },
+        }
+    }
+    return null;
+}
+
 // Check-free O(1) direct-pointer walker over the packed variable-mode DOM.
 checkfree recursive fn walk_json(v: const Json..&) -> u64 {
     match v {

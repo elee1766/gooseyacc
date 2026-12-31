@@ -5,23 +5,33 @@ import std;
 // TOML v1.0.0 value & table tree with strict RFC/spec semantic tracking
 // (explicit vs implicit vs dotted vs inline table immutability & duplicate-key checks).
 
-let VK_TABLE:    u8 = 1;
-let VK_ARRAY:    u8 = 2;
-let VK_STR:      u8 = 3;
-let VK_INT:      u8 = 4;
-let VK_FLT:      u8 = 5;
-let VK_BOOL:     u8 = 6;
-let VK_DT_OFF:   u8 = 7;
-let VK_DT_LOC:   u8 = 8;
-let VK_DATE_LOC: u8 = 9;
-let VK_TIME_LOC: u8 = 10;
+enum ValKind {
+    Table,
+    Array,
+    Str,
+    Int,
+    Float,
+    Bool,
+    DtOff,
+    DtLoc,
+    DateLoc,
+    TimeLoc,
+}
 
 // Table provenance flags (TOML v1.0.0 §Table / §Inline Table / §Array of Tables)
-let TK_IMPLICIT:   u8 = 0; // auto-created parent from [a.b] -> can still be opened as [a]
-let TK_EXPLICIT:   u8 = 1; // defined via [a] -> cannot be reopened as [a]
-let TK_DOTTED:     u8 = 2; // created via dotted key a.b = 1 -> cannot be opened as [a]
-let TK_INLINE:     u8 = 3; // inline table { ... } -> immutable once closed
-let TK_ARRAY_ELEM: u8 = 4; // element of [[a]]
+enum TableKind {
+    Implicit,  // auto-created parent from [a.b] -> can still be opened as [a]
+    Explicit,  // defined via [a] -> cannot be reopened as [a]
+    Dotted,    // created via dotted key a.b = 1 -> cannot be opened as [a]
+    Inline,    // inline table { ... } -> immutable once closed
+    ArrayElem, // element of [[a]]
+}
+
+enum ArrayKind {
+    None,
+    Static,
+    ArrayOfTables,
+}
 
 struct StrSpan {
     off: i32 = 0,
@@ -40,30 +50,36 @@ struct ArrElem {
 }
 
 struct TomlVal {
-    kind:      u8      = 0,
-    tclass:    u8      = 0, // for VK_TABLE: TK_*; for VK_ARRAY: 1=static array, 2=array-of-tables
-    defined_in: i32    = 0, // header epoch when dotted table was created
-    str_val:   StrSpan = StrSpan { .. },
-    head:      i32     = -1,
-    tail:      i32     = -1,
+    kind:       ValKind   = ValKind.Table,
+    tclass:     TableKind = TableKind.Implicit,
+    akind:      ArrayKind = ArrayKind.None,
+    defined_in: i32       = 0, // header epoch when dotted table was created
+    str_val:    StrSpan   = StrSpan { .. },
+    head:       i32       = -1,
+    tail:       i32       = -1,
 }
 
-var tm_pool: u8[>..] = [];
-
 root struct TomlDoc {
-    vals:       TomlVal[>..]   = [],
-    entries:    TblEntry[>..]  = [],
-    elems:      ArrElem[>..]   = [],
-    path_keys:  StrSpan[>..]   = [],
-    cur_table:  i32            = 0,
-    epoch:      i32            = 1,
-    sem_err:    bool           = false,
-    err_msg:    u8[..128]      = "",
+    pool:      u8[>..]      = [],
+    vals:      TomlVal[>..] = [],
+    entries:   TblEntry[>..] = [],
+    elems:     ArrElem[>..] = [],
+    path_keys: StrSpan[>..] = [],
+    cur_table: i32          = 0,
+    epoch:     i32          = 1,
+    sem_err:   bool         = false,
+    err_msg:   u8[..128]    = "",
 }
 
 fn doc_init(d: TomlDoc&) {
-    tm_pool.clear();
-    d.vals.push(TomlVal { kind: VK_TABLE, tclass: TK_EXPLICIT, .. });
+    d.pool.clear();
+    d.vals.clear();
+    d.entries.clear();
+    d.elems.clear();
+    d.path_keys.clear();
+    d.sem_err = false;
+    d.err_msg.clear();
+    d.vals.push(TomlVal { kind: ValKind.Table, tclass: TableKind.Explicit, .. });
     d.cur_table = 0;
     d.epoch = 1;
 }
@@ -77,14 +93,45 @@ fn doc_fail(d: TomlDoc&, msg: const u8[:]) {
     }
 }
 
-fn pool_add(s: const u8[:]) -> i32, i32 {
-    let off = tm_pool.len as! i32;
-    tm_pool.append(s);
+fn pool_add(d: TomlDoc&, s: const u8[:]) -> i32, i32 {
+    let off = d.pool.len as! i32;
+    d.pool.append(s);
     return off, s.len as! i32;
 }
 
-fn pool_get(sp: StrSpan) -> const u8[:] {
-    return tm_pool[sp.off..sp.off + sp.len];
+inline fn pool_get(d: const TomlDoc&, sp: StrSpan) -> const u8[:] {
+    return d.pool[sp.off..sp.off + sp.len];
+}
+
+// Idiomatic navigation helpers on `TomlDoc`
+inline fn toml_root(_: const TomlDoc&) -> i32 { 0 }
+
+inline fn toml_kind(d: const TomlDoc&, vid: i32) -> ValKind { d.vals[vid].kind }
+
+inline fn toml_str(d: const TomlDoc&, vid: i32) -> const u8[:] {
+    pool_get(d, d.vals[vid].str_val)
+}
+
+fn toml_get(d: const TomlDoc&, tid: i32, key: const u8[:]) -> i32 {
+    var e = d.vals[tid].head;
+    while e >= 0 {
+        if pool_get(d, d.entries[e].key) == key {
+            return d.entries[e].val;
+        }
+        e = d.entries[e].next;
+    }
+    return -1;
+}
+
+fn toml_at(d: const TomlDoc&, aid: i32, idx: i64) -> i32 {
+    var e = d.vals[aid].head;
+    var i: i64 = 0;
+    while e >= 0 {
+        if i == idx { return d.elems[e].val; }
+        e = d.elems[e].next;
+        i += 1;
+    }
+    return -1;
 }
 
 fn alloc_val(d: TomlDoc&, v: TomlVal) -> i32 {
@@ -93,15 +140,8 @@ fn alloc_val(d: TomlDoc&, v: TomlVal) -> i32 {
     return id;
 }
 
-fn tbl_find(d: TomlDoc&, tid: i32, key: const u8[:]) -> i32 {
-    var e = d.vals[tid].head;
-    while e >= 0 {
-        if pool_get(d.entries[e].key) == key {
-            return d.entries[e].val;
-        }
-        e = d.entries[e].next;
-    }
-    return -1;
+fn tbl_find(d: const TomlDoc&, tid: i32, key: const u8[:]) -> i32 {
+    return toml_get(d, tid, key);
 }
 
 fn tbl_insert(d: TomlDoc&, tid: i32, ksp: StrSpan, vid: i32) {
@@ -139,12 +179,11 @@ fn assign_key_path(d: TomlDoc&, base_tid: i32, off: i32, cnt: i32, vid: i32, is_
     var cur = base_tid;
     for i in 0..cnt - 1 {
         let ksp = d.path_keys[off + i];
-        let k = pool_get(ksp);
-        let existing = tbl_find(d, cur, k);
+        let existing = tbl_find(d, cur, pool_get(d, ksp));
         if existing < 0 {
             let child = alloc_val(d, TomlVal {
-                kind:       VK_TABLE,
-                tclass:     if is_inline { TK_INLINE } else { TK_DOTTED },
+                kind:       ValKind.Table,
+                tclass:     if is_inline { TableKind.Inline } else { TableKind.Dotted },
                 defined_in: d.epoch,
                 ..
             });
@@ -152,29 +191,25 @@ fn assign_key_path(d: TomlDoc&, base_tid: i32, off: i32, cnt: i32, vid: i32, is_
             cur = child;
         } else {
             let ev = d.vals[existing];
-            if ev.kind != VK_TABLE {
+            if ev.kind != ValKind.Table {
                 doc_fail(d, "cannot extend non-table with dotted key");
                 return;
             }
             if is_inline {
-                // Inside an inline table, dotted keys can extend sub-tables created by earlier dotted keys in the same inline table,
-                // but NOT an already-closed inline table literal `{...}`.
-                if ev.tclass != TK_INLINE || ev.defined_in != d.epoch {
+                if ev.tclass != TableKind.Inline || ev.defined_in != d.epoch {
                     doc_fail(d, "cannot modify closed inline table");
                     return;
                 }
             } else {
-                // In TOML 1.0.0: dotted keys may extend an implicit/dotted table created in the same header epoch,
-                // or an implicit parent table, NOT an explicit [table] or closed inline table { ... }!
-                if ev.tclass == TK_INLINE {
+                if ev.tclass == TableKind.Inline {
                     doc_fail(d, "cannot add keys to inline table");
                     return;
                 }
-                if ev.tclass == TK_EXPLICIT {
+                if ev.tclass == TableKind.Explicit {
                     doc_fail(d, "cannot extend explicitly defined table via dotted key");
                     return;
                 }
-                if ev.tclass == TK_DOTTED && ev.defined_in != d.epoch {
+                if ev.tclass == TableKind.Dotted && ev.defined_in != d.epoch {
                     doc_fail(d, "cannot extend dotted table from another header section");
                     return;
                 }
@@ -183,8 +218,7 @@ fn assign_key_path(d: TomlDoc&, base_tid: i32, off: i32, cnt: i32, vid: i32, is_
         }
     }
     let last_sp = d.path_keys[off + cnt - 1];
-    let last_k = pool_get(last_sp);
-    if tbl_find(d, cur, last_k) >= 0 {
+    if tbl_find(d, cur, pool_get(d, last_sp)) >= 0 {
         doc_fail(d, "duplicate key");
         return;
     }
@@ -198,19 +232,18 @@ fn open_table_header(d: TomlDoc&, off: i32, cnt: i32) {
     var cur: i32 = 0;
     for i in 0..cnt - 1 {
         let ksp = d.path_keys[off + i];
-        let k = pool_get(ksp);
-        let existing = tbl_find(d, cur, k);
+        let existing = tbl_find(d, cur, pool_get(d, ksp));
         if existing < 0 {
-            let child = alloc_val(d, TomlVal { kind: VK_TABLE, tclass: TK_IMPLICIT, .. });
+            let child = alloc_val(d, TomlVal { kind: ValKind.Table, tclass: TableKind.Implicit, .. });
             tbl_insert(d, cur, ksp, child);
             cur = child;
-        } else if d.vals[existing].kind == VK_TABLE {
-            if d.vals[existing].tclass == TK_INLINE {
+        } else if d.vals[existing].kind == ValKind.Table {
+            if d.vals[existing].tclass == TableKind.Inline {
                 doc_fail(d, "cannot extend inline table with [table] header");
                 return;
             }
             cur = existing;
-        } else if d.vals[existing].kind == VK_ARRAY && d.vals[existing].tclass == 2 {
+        } else if d.vals[existing].kind == ValKind.Array && d.vals[existing].akind == ArrayKind.ArrayOfTables {
             cur = arr_last(d, existing);
         } else {
             doc_fail(d, "table header path collides with non-table");
@@ -218,14 +251,13 @@ fn open_table_header(d: TomlDoc&, off: i32, cnt: i32) {
         }
     }
     let last_sp = d.path_keys[off + cnt - 1];
-    let last_k = pool_get(last_sp);
-    let existing = tbl_find(d, cur, last_k);
+    let existing = tbl_find(d, cur, pool_get(d, last_sp));
     if existing < 0 {
-        let child = alloc_val(d, TomlVal { kind: VK_TABLE, tclass: TK_EXPLICIT, .. });
+        let child = alloc_val(d, TomlVal { kind: ValKind.Table, tclass: TableKind.Explicit, .. });
         tbl_insert(d, cur, last_sp, child);
         d.cur_table = child;
-    } else if d.vals[existing].kind == VK_TABLE && d.vals[existing].tclass == TK_IMPLICIT {
-        d.vals[existing].tclass = TK_EXPLICIT;
+    } else if d.vals[existing].kind == ValKind.Table && d.vals[existing].tclass == TableKind.Implicit {
+        d.vals[existing].tclass = TableKind.Explicit;
         d.cur_table = existing;
     } else {
         doc_fail(d, "redefinition of table");
@@ -239,19 +271,18 @@ fn open_array_table_header(d: TomlDoc&, off: i32, cnt: i32) {
     var cur: i32 = 0;
     for i in 0..cnt - 1 {
         let ksp = d.path_keys[off + i];
-        let k = pool_get(ksp);
-        let existing = tbl_find(d, cur, k);
+        let existing = tbl_find(d, cur, pool_get(d, ksp));
         if existing < 0 {
-            let child = alloc_val(d, TomlVal { kind: VK_TABLE, tclass: TK_IMPLICIT, .. });
+            let child = alloc_val(d, TomlVal { kind: ValKind.Table, tclass: TableKind.Implicit, .. });
             tbl_insert(d, cur, ksp, child);
             cur = child;
-        } else if d.vals[existing].kind == VK_TABLE {
-            if d.vals[existing].tclass == TK_INLINE {
+        } else if d.vals[existing].kind == ValKind.Table {
+            if d.vals[existing].tclass == TableKind.Inline {
                 doc_fail(d, "cannot extend inline table with [[array]] header");
                 return;
             }
             cur = existing;
-        } else if d.vals[existing].kind == VK_ARRAY && d.vals[existing].tclass == 2 {
+        } else if d.vals[existing].kind == ValKind.Array && d.vals[existing].akind == ArrayKind.ArrayOfTables {
             cur = arr_last(d, existing);
         } else {
             doc_fail(d, "array-of-tables path collides with non-table");
@@ -259,23 +290,24 @@ fn open_array_table_header(d: TomlDoc&, off: i32, cnt: i32) {
         }
     }
     let last_sp = d.path_keys[off + cnt - 1];
-    let last_k = pool_get(last_sp);
-    let existing = tbl_find(d, cur, last_k);
+    let existing = tbl_find(d, cur, pool_get(d, last_sp));
     var aid: i32 = -1;
     if existing < 0 {
-        aid = alloc_val(d, TomlVal { kind: VK_ARRAY, tclass: 2, .. });
+        aid = alloc_val(d, TomlVal { kind: ValKind.Array, akind: ArrayKind.ArrayOfTables, .. });
         tbl_insert(d, cur, last_sp, aid);
-    } else if d.vals[existing].kind == VK_ARRAY && d.vals[existing].tclass == 2 {
+    } else if d.vals[existing].kind == ValKind.Array && d.vals[existing].akind == ArrayKind.ArrayOfTables {
         aid = existing;
     } else {
         doc_fail(d, "cannot append [[array]] to static array or table");
         return;
     }
-    let elem = alloc_val(d, TomlVal { kind: VK_TABLE, tclass: TK_ARRAY_ELEM, .. });
+    let elem = alloc_val(d, TomlVal { kind: ValKind.Table, tclass: TableKind.ArrayElem, .. });
     arr_push(d, aid, elem);
     d.cur_table = elem;
 }
 %}
+
+%lex_ctx
 
 %union {
     Tok { off: i32, len: i32 },
@@ -349,21 +381,21 @@ key_atom:
     ;
 
 val:
-    STR_T      { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_STR, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | INT_T    { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_INT, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | FLT_T    { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_FLT, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | BOOL_T   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_BOOL, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | DT_OFF   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_DT_OFF, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | DT_LOC   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_DT_LOC, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | DATE_LOC { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_DATE_LOC, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
-    | TIME_LOC { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_TIME_LOC, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    STR_T      { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Str, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | INT_T    { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Int, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | FLT_T    { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Float, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | BOOL_T   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Bool, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | DT_OFF   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtOff, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | DT_LOC   { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtLoc, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | DATE_LOC { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DateLoc, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
+    | TIME_LOC { $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.TimeLoc, str_val: StrSpan { off: $1.off, len: $1.len }, .. }) }; }
     | array_val  { $$ = $1; }
     | inline_tbl { $$ = $1; }
     ;
 
 array_val:
     '[' ']' {
-        $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_ARRAY, tclass: 1, .. }) };
+        $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. }) };
     }
     | '[' arr_items ']' {
         $$ = $2;
@@ -375,7 +407,7 @@ array_val:
 
 arr_items:
     val {
-        let aid = alloc_val(ctx, TomlVal { kind: VK_ARRAY, tclass: 1, .. });
+        let aid = alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. });
         arr_push(ctx, aid, $1.id);
         $$ = TmSym.Val { id: aid };
     }
@@ -387,7 +419,7 @@ arr_items:
 
 inline_tbl:
     '{' '}' {
-        $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: VK_TABLE, tclass: TK_INLINE, defined_in: -1, .. }) };
+        $$ = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: -1, .. }) };
     }
     | '{' { ctx.epoch += 1; } inline_items '}' {
         // Seal inline table so outer dotted keys cannot extend it
@@ -398,7 +430,7 @@ inline_tbl:
 
 inline_items:
     key_path '=' val {
-        let tid = alloc_val(ctx, TomlVal { kind: VK_TABLE, tclass: TK_INLINE, defined_in: ctx.epoch, .. });
+        let tid = alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: ctx.epoch, .. });
         assign_key_path(ctx, tid, $1.off, $1.cnt, $3.id, true);
         $$ = TmSym.Val { id: tid };
     }
@@ -412,25 +444,23 @@ inline_items:
 
 // --- TOML v1.0.0 Context-Sensitive Lexer & Strict Validators ----------------
 
-let MODE_KEY:    u8 = 0; // expecting key, table header, or '='
-let MODE_VAL:    u8 = 1; // expecting value
-let MODE_ARR:    u8 = 2; // inside [ ... ] array (newlines/comments skipped)
-let MODE_INLINE: u8 = 3; // inside { ... } inline table (key position, NO newlines!)
-let MODE_IN_VAL: u8 = 4; // inside { ... } inline table (value position, NO newlines!)
-let MODE_HDR:    u8 = 5; // inside [a.b] or [[a.b]] header
+enum LexMode {
+    Key,    // expecting key, table header, or '='
+    Val,    // expecting value
+    Arr,    // inside [ ... ] array (newlines/comments skipped)
+    Inline, // inside { ... } inline table (key position, NO newlines!)
+    InVal,  // inside { ... } inline table (value position, NO newlines!)
+    Hdr,    // inside [a.b] or [[a.b]] header
+}
 
 struct TomlLexer {
     src:      const u8[:],
     pos:      i64,
-    mode:     u8,
+    mode:     LexMode,
     hdr_dbl:  bool,
-    stack:    u8[..128],
+    stack:    LexMode[..128],
     had_err:  bool,
     err_msg:  u8[..128],
-}
-
-fn l_add(l: TomlLexer&, s: const u8[:]) -> i32, i32 {
-    return pool_add(s);
 }
 
 fn valid_utf8(s: const u8[:]) -> bool {
@@ -872,7 +902,7 @@ fn parse_toml_float(s: const u8[:], out: u8[>..]&) -> bool {
     return true;
 }
 
-fn lex(l: TomlLexer&) -> i32, TmSym {
+fn lex(l: TomlLexer&, ctx: TomlDoc&) -> i32, TmSym {
     let src = l.src;
     let n = src.len;
     var pos = l.pos;
@@ -891,22 +921,22 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
             pos = np;
             if pos >= n { l.pos = pos; return 0, TmSym.Empty; }
             // In arrays, comments + newlines are skipped; elsewhere fall through to emit NL_T
-            if l.mode == MODE_ARR { continue; }
-            if l.mode == MODE_INLINE || l.mode == MODE_IN_VAL { l.pos = n; return '?', TmSym.Empty; }
+            if l.mode == LexMode.Arr { continue; }
+            if l.mode == LexMode.Inline || l.mode == LexMode.InVal { l.pos = n; return '?', TmSym.Empty; }
         }
         if src[pos] == '\n' || (src[pos] == '\r' && pos + 1 < n && src[pos + 1] == '\n') {
             let step = if src[pos] == '\r' { 2 } else { 1 };
-            if l.mode == MODE_ARR {
+            if l.mode == LexMode.Arr {
                 pos += step;
                 continue;
             }
-            if l.mode == MODE_INLINE || l.mode == MODE_IN_VAL || l.mode == MODE_HDR {
+            if l.mode == LexMode.Inline || l.mode == LexMode.InVal || l.mode == LexMode.Hdr {
                 // Newlines illegal inside inline tables and table headers
                 l.pos = pos + step;
                 return '?', TmSym.Empty;
             }
             l.pos = pos + step;
-            l.mode = MODE_KEY;
+            l.mode = LexMode.Key;
             return NL_T, TmSym.Empty;
         }
         if src[pos] == '\r' {
@@ -919,24 +949,24 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
     let c = src[pos];
 
     // --- KEY / HEADER / INLINE-KEY MODE ---
-    if l.mode == MODE_KEY || l.mode == MODE_HDR || l.mode == MODE_INLINE {
-        if l.mode == MODE_KEY && c == '[' {
+    if l.mode == LexMode.Key || l.mode == LexMode.Hdr || l.mode == LexMode.Inline {
+        if l.mode == LexMode.Key && c == '[' {
             if pos + 1 < n && src[pos + 1] == '[' {
                 l.pos = pos + 2;
-                l.mode = MODE_HDR;
+                l.mode = LexMode.Hdr;
                 l.hdr_dbl = true;
                 return LBRACK2, TmSym.Empty;
             }
             l.pos = pos + 1;
-            l.mode = MODE_HDR;
+            l.mode = LexMode.Hdr;
             l.hdr_dbl = false;
             return '[', TmSym.Empty;
         }
-        if l.mode == MODE_HDR && c == ']' {
+        if l.mode == LexMode.Hdr && c == ']' {
             if l.hdr_dbl {
                 if pos + 1 < n && src[pos + 1] == ']' {
                     l.pos = pos + 2;
-                    l.mode = MODE_KEY;
+                    l.mode = LexMode.Key;
                     l.hdr_dbl = false;
                     return RBRACK2, TmSym.Empty;
                 }
@@ -944,21 +974,21 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
                 return '?', TmSym.Empty;
             }
             l.pos = pos + 1;
-            l.mode = MODE_KEY;
+            l.mode = LexMode.Key;
             return ']', TmSym.Empty;
         }
         if c == '.' {
             l.pos = pos + 1;
             return '.', TmSym.Empty;
         }
-        if c == '=' && l.mode != MODE_HDR {
+        if c == '=' && l.mode != LexMode.Hdr {
             l.pos = pos + 1;
-            l.mode = if l.mode == MODE_INLINE { MODE_IN_VAL } else { MODE_VAL };
+            l.mode = if l.mode == LexMode.Inline { LexMode.InVal } else { LexMode.Val };
             return '=', TmSym.Empty;
         }
-        if l.mode == MODE_INLINE && c == '}' {
+        if l.mode == LexMode.Inline && c == '}' {
             l.pos = pos + 1;
-            l.mode = if l.stack.len > 0 { l.stack.pop() } else { MODE_KEY };
+            l.mode = if l.stack.len > 0 { l.stack.pop() } else { LexMode.Key };
             return '}', TmSym.Empty;
         }
         // Quoted key (basic "..." or literal '...'; multiline strings are NOT valid keys in TOML 1.0.0)
@@ -968,7 +998,7 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
             let end = scan_basic_str(src, pos, false, tmp);
             if end < 0 { l.pos = n; return '?', TmSym.Empty; }
             l.pos = end;
-            let off, len = l_add(l, tmp);
+            let off, len = pool_add(ctx, tmp);
             return STR_T, TmSym.Tok { off: off, len: len };
         }
         if c == '\'' {
@@ -977,14 +1007,14 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
             let end = scan_lit_str(src, pos, false, tmp);
             if end < 0 { l.pos = n; return '?', TmSym.Empty; }
             l.pos = end;
-            let off, len = l_add(l, tmp);
+            let off, len = pool_add(ctx, tmp);
             return STR_T, TmSym.Tok { off: off, len: len };
         }
         if is_bare_char(c) {
             let start = pos;
             while pos < n && is_bare_char(src[pos]) { pos += 1; }
             l.pos = pos;
-            let off, len = l_add(l, src[start..pos]);
+            let off, len = pool_add(ctx, src[start..pos]);
             return BARE_KEY, TmSym.Tok { off: off, len: len };
         }
         l.pos = pos + 1;
@@ -995,34 +1025,34 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
     if c == '[' {
         if l.stack.len >= l.stack.cap { l.pos = n; return '?', TmSym.Empty; }
         l.stack.push(l.mode);
-        l.mode = MODE_ARR;
+        l.mode = LexMode.Arr;
         l.pos = pos + 1;
         return '[', TmSym.Empty;
     }
-    if c == ']' && l.mode == MODE_ARR {
-        l.mode = if l.stack.len > 0 { l.stack.pop() } else { MODE_VAL };
+    if c == ']' && l.mode == LexMode.Arr {
+        l.mode = if l.stack.len > 0 { l.stack.pop() } else { LexMode.Val };
         l.pos = pos + 1;
         return ']', TmSym.Empty;
     }
     if c == '{' {
         if l.stack.len >= l.stack.cap { l.pos = n; return '?', TmSym.Empty; }
         l.stack.push(l.mode);
-        l.mode = MODE_INLINE;
+        l.mode = LexMode.Inline;
         l.pos = pos + 1;
         return '{', TmSym.Empty;
     }
-    if c == '}' && l.mode == MODE_IN_VAL {
-        l.mode = if l.stack.len > 0 { l.stack.pop() } else { MODE_VAL };
+    if c == '}' && l.mode == LexMode.InVal {
+        l.mode = if l.stack.len > 0 { l.stack.pop() } else { LexMode.Val };
         l.pos = pos + 1;
         return '}', TmSym.Empty;
     }
     if c == ',' {
-        if l.mode == MODE_ARR {
+        if l.mode == LexMode.Arr {
             l.pos = pos + 1;
             return ',', TmSym.Empty;
         }
-        if l.mode == MODE_IN_VAL {
-            l.mode = MODE_INLINE;
+        if l.mode == LexMode.InVal {
+            l.mode = LexMode.Inline;
             l.pos = pos + 1;
             return ',', TmSym.Empty;
         }
@@ -1037,7 +1067,7 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
         let end = scan_basic_str(src, pos, multi, tmp);
         if end < 0 { l.pos = n; return '?', TmSym.Empty; }
         l.pos = end;
-        let off, len = l_add(l, tmp);
+        let off, len = pool_add(ctx, tmp);
         return STR_T, TmSym.Tok { off: off, len: len };
     }
 
@@ -1048,7 +1078,7 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
         let end = scan_lit_str(src, pos, multi, tmp);
         if end < 0 { l.pos = n; return '?', TmSym.Empty; }
         l.pos = end;
-        let off, len = l_add(l, tmp);
+        let off, len = pool_add(ctx, tmp);
         return STR_T, TmSym.Tok { off: off, len: len };
     }
 
@@ -1077,21 +1107,21 @@ fn lex(l: TomlLexer&) -> i32, TmSym {
     l.pos = pos;
 
     if atom == "true" || atom == "false" {
-        let off, len = l_add(l, atom);
+        let off, len = pool_add(ctx, atom);
         return BOOL_T, TmSym.Tok { off: off, len: len };
     }
     let dt_tok = classify_datetime(atom);
     if dt_tok != 0 {
-        let off, len = l_add(l, atom);
+        let off, len = pool_add(ctx, atom);
         return dt_tok, TmSym.Tok { off: off, len: len };
     }
     var norm: u8[>..] = [];
     if parse_toml_int(atom, norm) {
-        let off, len = l_add(l, norm);
+        let off, len = pool_add(ctx, norm);
         return INT_T, TmSym.Tok { off: off, len: len };
     }
     if parse_toml_float(atom, norm) {
-        let off, len = l_add(l, norm);
+        let off, len = pool_add(ctx, norm);
         return FLT_T, TmSym.Tok { off: off, len: len };
     }
 
@@ -1128,49 +1158,53 @@ fn emit_json_str(out: u8[>..]&, s: const u8[:]) {
     out.push('"');
 }
 
-recursive fn emit_toml_json(d: TomlDoc&, pool: const u8[:], vid: i32, out: u8[>..]&) {
+recursive fn emit_toml_json(d: const TomlDoc&, vid: i32, out: u8[>..]&) {
     let v = d.vals[vid];
-    if v.kind == VK_TABLE {
-        out.push('{');
-        var e = v.head;
-        var first = true;
-        while e >= 0 {
-            if !first { out.push(','); }
-            first = false;
-            let ksp = d.entries[e].key;
-            emit_json_str(out, pool[ksp.off..ksp.off + ksp.len]);
-            out.push(':');
-            emit_toml_json(d, pool, d.entries[e].val, out);
-            e = d.entries[e].next;
-        }
-        out.push('}');
-        return;
+    match v.kind {
+        Table => {
+            out.push('{');
+            var e = v.head;
+            var first = true;
+            while e >= 0 {
+                if !first { out.push(','); }
+                first = false;
+                emit_json_str(out, pool_get(d, d.entries[e].key));
+                out.push(':');
+                emit_toml_json(d, d.entries[e].val, out);
+                e = d.entries[e].next;
+            }
+            out.push('}');
+            return;
+        },
+        Array => {
+            out.push('[');
+            var e = v.head;
+            var first = true;
+            while e >= 0 {
+                if !first { out.push(','); }
+                first = false;
+                emit_toml_json(d, d.elems[e].val, out);
+                e = d.elems[e].next;
+            }
+            out.push(']');
+            return;
+        },
+        _ => {},
     }
-    if v.kind == VK_ARRAY {
-        out.push('[');
-        var e = v.head;
-        var first = true;
-        while e >= 0 {
-            if !first { out.push(','); }
-            first = false;
-            emit_toml_json(d, pool, d.elems[e].val, out);
-            e = d.elems[e].next;
-        }
-        out.push(']');
-        return;
-    }
-    let tname = if v.kind == VK_STR { "string" }
-        else if v.kind == VK_INT { "integer" }
-        else if v.kind == VK_FLT { "float" }
-        else if v.kind == VK_BOOL { "bool" }
-        else if v.kind == VK_DT_OFF { "datetime" }
-        else if v.kind == VK_DT_LOC { "datetime-local" }
-        else if v.kind == VK_DATE_LOC { "date-local" }
-        else { "time-local" };
+    let tname = match v.kind {
+        Str     => "string",
+        Int     => "integer",
+        Float   => "float",
+        Bool    => "bool",
+        DtOff   => "datetime",
+        DtLoc   => "datetime-local",
+        DateLoc => "date-local",
+        _       => "time-local",
+    };
     out.append("{\"type\":\"");
     out.append(tname);
     out.append("\",\"value\":");
-    emit_json_str(out, pool[v.str_val.off..v.str_val.off + v.str_val.len]);
+    emit_json_str(out, pool_get(d, v.str_val));
     out.push('}');
 }
 
@@ -1180,7 +1214,7 @@ fn parse_toml(src: const u8[:], doc: TomlDoc&, json_out: u8[>..]&, want_json: bo
     var l = TomlLexer {
         src:     src,
         pos:     0,
-        mode:    MODE_KEY,
+        mode:    LexMode.Key,
         hdr_dbl: false,
         stack:   [],
         had_err: false,
@@ -1194,7 +1228,7 @@ fn parse_toml(src: const u8[:], doc: TomlDoc&, json_out: u8[>..]&, want_json: bo
         return false, str(doc.err_msg);
     }
     if want_json {
-        emit_toml_json(doc, tm_pool, 0, json_out);
+        emit_toml_json(doc, 0, json_out);
     }
     return true, str("");
 }

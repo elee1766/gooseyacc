@@ -20,6 +20,69 @@ root struct J5Doc {
     roots: const J5Node..&[>..] = [],
 }
 
+// Idiomatic DOM query & check-free walker helpers on `J5Node..&`.
+inline fn j5_root(doc: const J5Doc&) -> const J5Node..&? {
+    if doc.roots.len == 0 { return null; }
+    return doc.roots[0];
+}
+
+inline fn j5_span(src: const u8[:], n: const J5Node..&) -> const u8[:] {
+    match n {
+        Str &s => src[s.start..s.start + s.len],
+        Num &x => src[x.start..x.start + x.len],
+        _      => "",
+    }
+}
+
+fn j5_get(src: const u8[:], obj: const J5Node..&, key: const u8[:]) -> const J5Node..&? {
+    var cur: const J5Node..&? = match obj { Obj &o => o.first, _ => null };
+    while cur {
+        match cur {
+            Member &m => {
+                let raw = src[m.kstart..m.kstart + m.klen];
+                let unq = if raw.len >= 2 && (raw[0] == '"' || raw[0] == '\'') { raw[1..raw.len - 1] } else { raw };
+                if unq == key || raw == key { return m.val; }
+                cur .= m.next;
+            },
+            _ => { break; },
+        }
+    }
+    return null;
+}
+
+checkfree recursive fn walk_json5(v: const J5Node..&) -> u64 {
+    match v {
+        Null      => 1,
+        Bool &b   => if b.v { 2 } else { 3 },
+        Num &x    => 4 + (x.len as u64) * 31,
+        Str &s    => 5 + (s.len as u64) * 31,
+        Elem &e   => {
+            var acc: u64 = 6 + walk_json5(e.val) * 3;
+            let nxt = e.next;
+            if nxt { acc += walk_json5(nxt) * 5; }
+            acc
+        },
+        Member &m => {
+            var acc: u64 = 7 + (m.klen as u64) * 7 + walk_json5(m.val) * 3;
+            let nxt = m.next;
+            if nxt { acc += walk_json5(nxt) * 5; }
+            acc
+        },
+        Arr &a    => {
+            var acc: u64 = 8 + (a.count as u64) * 11;
+            let f = a.first;
+            if f { acc += walk_json5(f) * 3; }
+            acc
+        },
+        Obj &o    => {
+            var acc: u64 = 9 + (o.count as u64) * 13;
+            let f = o.first;
+            if f { acc += walk_json5(f) * 3; }
+            acc
+        },
+    }
+}
+
 enum J5Sym {
     Empty,
 

@@ -4,7 +4,7 @@ A `goyacc`-style LALR(1) parser generator written in [Goose](https://aardappel.g
 
 ## Features
 
-- **Standard Yacc grammar syntax**: `%token`, `%type`, `%left` / `%right` / `%nonassoc`, `%prec`, `%start`, `%union`, `%error` custom error messages, `%scan` SIMD byte-class scanners, mid-rule actions, and error recovery (`error` token).
+- **Standard Yacc grammar syntax**: `%token`, `%type`, `%left` / `%right` / `%nonassoc`, `%prec`, `%start`, `%union`, `%error` custom error messages, `%scan` SIMD byte-class scanners, `%lex_ctx` context-threaded lexer feedback (zero globals for C typedefs / TOML string pools), mid-rule actions, and error recovery (`error` token).
 - **1-pass LL(1) pull cursor backend (`-pull`)**: automatically detects left-recursive list nonterminals (`list: item | list sep item`) and delimited container rules (`'{' members '}'`, `'[' elements ']'`, `'(' list_items ')'`), checks LL(1) `FIRST`-set disjointness, and emits zero-DOM `<p>_each_<list>` iterators and `<p>_skip_<nt>` subtree skippers alongside the LALR(1) driver — pairing directly with Goose `const for` typed struct decoding.
 - **SIMD byte-class scanner generator (`%scan`)**: emits a multi-versioned `simd for` classifier (`<p>_scan_build`, AVX2/AVX-512 auto-dispatched) plus check-free 8-byte SWAR + `ctz` `<p>_find_<class>` and `<p>_skip_<class>` helpers.
 - **Typed Goose `enum` semantic values**: `%union` maps directly to a Goose `enum <Prefix>Sym` with automatic `Empty` variant and `inline fn <prefix>_as_<Variant>` payload accessors.
@@ -17,7 +17,7 @@ A `goyacc`-style LALR(1) parser generator written in [Goose](https://aardappel.g
   ```goose
   fn <prefix>_parse<L, C>(lex: L&, ctx: C&) -> i32
   ```
-  Calls `lex.lex() -> i32, <Prefix>Sym` (or `<Prefix>Tok` when `%union` holds references) and `lex.error(msg: const u8[:])` via UFCS, threading `ctx: C&` into all semantic actions.
+  Calls `lex.lex() -> i32, <Prefix>Sym` (or `lex.lex(ctx)` when `%lex_ctx` is declared, returning `<Prefix>Tok` when `%union` holds references) and `lex.error(msg: const u8[:])` via UFCS, threading `ctx: C&` into all semantic actions.
 
 ## Build & Usage
 

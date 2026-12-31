@@ -3,6 +3,25 @@
 namespace gooseyacc_pgsql;
 import std;
 
+enum Op {
+    Or, And, Not,
+    Eq, Neq, Lt, Lte, Gt, Gte,
+    Add, Sub, Mul, Div, Mod, Concat,
+    Like, ILike, NotLike, NotILike,
+    JsonGet, JsonGetText, JsonPath, JsonPathText,
+    Contains, Contained,
+    Regex, RegexI, RegexNot, RegexNotI,
+    Neg, Pos,
+}
+
+enum JoinKind { Inner, Left, Right, Full, Cross }
+enum SetOp { Union, Intersect, Except }
+enum IsKind { Null, True, False }
+enum NullsOrder { Default, First, Last }
+enum Materialized { Default, Yes, No }
+enum DropKind { Table, Index }
+enum TxKind { Begin, Commit, Rollback, Savepoint }
+
 enum Expr {
     IntLit { v: varint },
     FloatLit { start: u32, len: u16 },
@@ -14,8 +33,8 @@ enum Expr {
     QualIdent { lhs: const Expr..&<u32>, rhs: const Expr..&<u32> },
     Star,
     QualStar { tbl: const Expr..&<u32> },
-    Unary { op: u8, inner: const Expr..&<u32> },
-    Binary { op: u8, lhs: const Expr..&<u32>, rhs: const Expr..&<u32> },
+    Unary { op: Op, inner: const Expr..&<u32> },
+    Binary { op: Op, lhs: const Expr..&<u32>, rhs: const Expr..&<u32> },
     Cast { expr: const Expr..&<u32>, type_id: const Expr..&<u32> },
     Call { name: const Expr..&<u32>?, args: const Expr..&<u32>?, distinct: bool, filter: const Expr..&<u32>?, over: const Expr..&<u32>? },
     Case { arg: const Expr..&<u32>?, whens: const Expr..&<u32>, else_expr: const Expr..&<u32>? },
@@ -23,18 +42,18 @@ enum Expr {
     InList { expr: const Expr..&<u32>, list: const Expr..&<u32>, negated: bool },
     InSubquery { expr: const Expr..&<u32>, stmt: const Expr..&<u32>, negated: bool },
     Between { expr: const Expr..&<u32>, lo: const Expr..&<u32>, hi: const Expr..&<u32>, negated: bool },
-    IsTest { expr: const Expr..&<u32>, kind: u8, negated: bool },
+    IsTest { expr: const Expr..&<u32>, kind: IsKind, negated: bool },
     Subquery { stmt: const Expr..&<u32> },
     Exists { stmt: const Expr..&<u32> },
     ArrayLit { items: const Expr..&<u32>? },
     Subscript { expr: const Expr..&<u32>, idx: const Expr..&<u32> },
     ListNode { item: const Expr..&<u32>, next: const Expr..&<u32>? },
     Target { expr: const Expr..&<u32>, alias: const Expr..&<u32>? },
-    OrderItem { expr: const Expr..&<u32>, desc: bool, nulls: u8 },
+    OrderItem { expr: const Expr..&<u32>, desc: bool, nulls: NullsOrder },
     TableRef { name: const Expr..&<u32>, alias: const Expr..&<u32>?, lateral: bool },
     SubqueryRef { stmt: const Expr..&<u32>, alias: const Expr..&<u32>?, lateral: bool },
-    Join { kind: u8, lhs: const Expr..&<u32>, rhs: const Expr..&<u32>, cond: const Expr..&<u32>? },
-    Cte { name: const Expr..&<u32>, cols: const Expr..&<u32>?, stmt: const Expr..&<u32>, materialized: u8 },
+    Join { kind: JoinKind, lhs: const Expr..&<u32>, rhs: const Expr..&<u32>, cond: const Expr..&<u32>? },
+    Cte { name: const Expr..&<u32>, cols: const Expr..&<u32>?, stmt: const Expr..&<u32>, materialized: Materialized },
     TypeName { name: const Expr..&<u32>, mods: const Expr..&<u32>?, array_dims: u8 },
     Assign { col: const Expr..&<u32>, val: const Expr..&<u32>? },
     ColDef { name: const Expr..&<u32>, type_id: const Expr..&<u32>, not_null: bool, primary_key: bool, def_expr: const Expr..&<u32>? },
@@ -55,19 +74,37 @@ enum Expr {
         limit: const Expr..&<u32>?,
         offset: const Expr..&<u32>?,
     },
-    SetOpStmt { op: u8, all: bool, lhs: const Expr..&<u32>, rhs: const Expr..&<u32> },
+    SetOpStmt { op: SetOp, all: bool, lhs: const Expr..&<u32>, rhs: const Expr..&<u32> },
     InsertStmt { with_ctes: const Expr..&<u32>?, table: const Expr..&<u32>, cols: const Expr..&<u32>?, values: const Expr..&<u32>?, select_stmt: const Expr..&<u32>?, on_conflict: const Expr..&<u32>?, returning: const Expr..&<u32>? },
     UpdateStmt { with_ctes: const Expr..&<u32>?, table: const Expr..&<u32>, alias: const Expr..&<u32>?, sets: const Expr..&<u32>, from_list: const Expr..&<u32>?, where_expr: const Expr..&<u32>?, returning: const Expr..&<u32>? },
     DeleteStmt { with_ctes: const Expr..&<u32>?, table: const Expr..&<u32>, alias: const Expr..&<u32>?, using_list: const Expr..&<u32>?, where_expr: const Expr..&<u32>?, returning: const Expr..&<u32>? },
     CreateTableStmt { temp: bool, if_not_exists: bool, name: const Expr..&<u32>, cols: const Expr..&<u32> },
     CreateIndexStmt { unique: bool, concurrently: bool, if_not_exists: bool, name: const Expr..&<u32>, table: const Expr..&<u32>, method: const Expr..&<u32>?, cols: const Expr..&<u32>, where_expr: const Expr..&<u32>? },
-    DropStmt { kind: u8, if_exists: bool, name: const Expr..&<u32>, cascade: bool },
-    TxStmt { kind: u8 },
+    DropStmt { kind: DropKind, if_exists: bool, name: const Expr..&<u32>, cascade: bool },
+    TxStmt { kind: TxKind },
 }
 
 root struct PgAst {
     nodes: Expr..[>..] = [],
     stmts: const Expr..&[>..] = [],
+}
+
+inline fn pg_span(src: const u8[:], e: const Expr..&) -> const u8[:] {
+    match e {
+        Ident &x    => src[x.start..x.start + x.len],
+        StrLit &x   => src[x.start..x.start + x.len],
+        FloatLit &x => src[x.start..x.start + x.len],
+        _           => "",
+    }
+}
+
+checkfree inline fn enum_tag<E>(v: E) -> u64 {
+    var idx: u64 = 0;
+    const for <N, V> in variants<E> {
+        if v == V { return idx; }
+        idx += 1;
+    }
+    return 0;
 }
 
 // Single-function O(1) direct-pointer AST walker: zero null checks on required children, zero bounds checks
@@ -88,8 +125,8 @@ checkfree recursive fn walk_expr(e: const Expr..&, p: u64) -> u64 {
         QualIdent &x => 8 + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5,
         Star => 9 + p,
         QualStar &x => 10 + walk_expr(x.tbl, p) * 3,
-        Unary &x => 11 + (x.op as u64) * 7 + walk_expr(x.inner, p) * 3,
-        Binary &x => 12 + (x.op as u64) * 7 + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5,
+        Unary &x => 11 + enum_tag(x.op) * 7 + walk_expr(x.inner, p) * 3,
+        Binary &x => 12 + enum_tag(x.op) * 7 + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5,
         Cast &x => 13 + walk_expr(x.expr, p) * 3 + walk_expr(x.type_id, p) * 5,
         Call &x => 14 + (if x.distinct { 1 as u64 } else { 0 as u64 }) + walk_opt(x.name, p) * 3 + walk_opt(x.args, p) * 5 + walk_opt(x.filter, p) * 7 + walk_opt(x.over, p) * 11,
         Case &x => 15 + walk_opt(x.arg, p) * 3 + walk_expr(x.whens, p) * 5 + walk_opt(x.else_expr, p) * 7,
@@ -97,32 +134,32 @@ checkfree recursive fn walk_expr(e: const Expr..&, p: u64) -> u64 {
         InList &x => 17 + (if x.negated { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3 + walk_expr(x.list, p) * 5,
         InSubquery &x => 18 + (if x.negated { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3 + walk_expr(x.stmt, p) * 5,
         Between &x => 19 + (if x.negated { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3 + walk_expr(x.lo, p) * 5 + walk_expr(x.hi, p) * 7,
-        IsTest &x => 20 + (x.kind as u64) * 7 + (if x.negated { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3,
+        IsTest &x => 20 + enum_tag(x.kind) * 7 + (if x.negated { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3,
         Subquery &x => 21 + walk_expr(x.stmt, p) * 3,
         Exists &x => 22 + walk_expr(x.stmt, p) * 3,
         ArrayLit &x => 23 + walk_opt(x.items, p) * 3,
         Subscript &x => 24 + walk_expr(x.expr, p) * 3 + walk_expr(x.idx, p) * 5,
         ListNode &x => 25 + walk_expr(x.item, p) * 3 + walk_opt(x.next, p) * 5,
         Target &x => 26 + walk_expr(x.expr, p) * 3 + walk_opt(x.alias, p) * 5,
-        OrderItem &x => 27 + (x.nulls as u64) * 7 + (if x.desc { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3,
+        OrderItem &x => 27 + enum_tag(x.nulls) * 7 + (if x.desc { 1 as u64 } else { 0 as u64 }) + walk_expr(x.expr, p) * 3,
         TableRef &x => 28 + (if x.lateral { 1 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3 + walk_opt(x.alias, p) * 5,
         SubqueryRef &x => 29 + (if x.lateral { 1 as u64 } else { 0 as u64 }) + walk_expr(x.stmt, p) * 3 + walk_opt(x.alias, p) * 5,
-        Join &x => 30 + (x.kind as u64) * 7 + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5 + walk_opt(x.cond, p) * 11,
-        Cte &x => 31 + (x.materialized as u64) * 7 + walk_expr(x.name, p) * 3 + walk_opt(x.cols, p) * 5 + walk_expr(x.stmt, p) * 11,
+        Join &x => 30 + enum_tag(x.kind) * 7 + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5 + walk_opt(x.cond, p) * 11,
+        Cte &x => 31 + enum_tag(x.materialized) * 7 + walk_expr(x.name, p) * 3 + walk_opt(x.cols, p) * 5 + walk_expr(x.stmt, p) * 11,
         TypeName &x => 32 + (x.array_dims as u64) * 7 + walk_expr(x.name, p) * 3 + walk_opt(x.mods, p) * 5,
         Assign &x => 33 + walk_expr(x.col, p) * 3 + walk_opt(x.val, p) * 5,
         ColDef &x => 34 + (if x.not_null { 1 as u64 } else { 0 as u64 }) + (if x.primary_key { 2 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3 + walk_expr(x.type_id, p) * 5 + walk_opt(x.def_expr, p) * 7,
         WindowSpec &x => 35 + walk_opt(x.partition_by, p) * 3 + walk_opt(x.order_by, p) * 5,
         SelectStmt &x => 36 + walk_opt(x.distinct, p) * 3 + walk_expr(x.targets, p) * 5 + walk_opt(x.from_list, p) * 7 + walk_opt(x.where_expr, p) * 11 + walk_opt(x.group_by, p) * 13 + walk_opt(x.having, p) * 17,
         SelectWrap &x => 37 + (if x.is_recursive { 1 as u64 } else { 0 as u64 }) + walk_opt(x.with_ctes, p) * 3 + walk_expr(x.body, p) * 5 + walk_opt(x.order_by, p) * 7 + walk_opt(x.limit, p) * 11 + walk_opt(x.offset, p) * 13,
-        SetOpStmt &x => 38 + (x.op as u64) * 7 + (if x.all { 1 as u64 } else { 0 as u64 }) + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5,
+        SetOpStmt &x => 38 + enum_tag(x.op) * 7 + (if x.all { 1 as u64 } else { 0 as u64 }) + walk_expr(x.lhs, p) * 3 + walk_expr(x.rhs, p) * 5,
         InsertStmt &x => 39 + walk_opt(x.with_ctes, p) * 3 + walk_expr(x.table, p) * 5 + walk_opt(x.cols, p) * 7 + walk_opt(x.values, p) * 11 + walk_opt(x.select_stmt, p) * 13 + walk_opt(x.on_conflict, p) * 17 + walk_opt(x.returning, p) * 19,
         UpdateStmt &x => 40 + walk_opt(x.with_ctes, p) * 3 + walk_expr(x.table, p) * 5 + walk_opt(x.alias, p) * 7 + walk_expr(x.sets, p) * 11 + walk_opt(x.from_list, p) * 13 + walk_opt(x.where_expr, p) * 17 + walk_opt(x.returning, p) * 19,
         DeleteStmt &x => 41 + walk_opt(x.with_ctes, p) * 3 + walk_expr(x.table, p) * 5 + walk_opt(x.alias, p) * 7 + walk_opt(x.using_list, p) * 11 + walk_opt(x.where_expr, p) * 13 + walk_opt(x.returning, p) * 17,
         CreateTableStmt &x => 42 + (if x.temp { 1 as u64 } else { 0 as u64 }) + (if x.if_not_exists { 2 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3 + walk_expr(x.cols, p) * 5,
         CreateIndexStmt &x => 43 + (if x.unique { 1 as u64 } else { 0 as u64 }) + (if x.concurrently { 2 as u64 } else { 0 as u64 }) + (if x.if_not_exists { 4 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3 + walk_expr(x.table, p) * 5 + walk_opt(x.method, p) * 7 + walk_expr(x.cols, p) * 11 + walk_opt(x.where_expr, p) * 13,
-        DropStmt &x => 44 + (x.kind as u64) * 7 + (if x.if_exists { 1 as u64 } else { 0 as u64 }) + (if x.cascade { 2 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3,
-        TxStmt &x => 45 + (x.kind as u64) * 7 + p,
+        DropStmt &x => 44 + enum_tag(x.kind) * 7 + (if x.if_exists { 1 as u64 } else { 0 as u64 }) + (if x.cascade { 2 as u64 } else { 0 as u64 }) + walk_expr(x.name, p) * 3,
+        TxStmt &x => 45 + enum_tag(x.kind) * 7 + p,
     }
 }
 
@@ -152,44 +189,6 @@ checkfree fn simd_count_semis(buf: const u8[:]) -> i64 {
     return count;
 }
 
-let OP_OR: u8 = 1;
-let OP_AND: u8 = 2;
-let OP_NOT: u8 = 3;
-let OP_EQ: u8 = 4;
-let OP_NEQ: u8 = 5;
-let OP_LT: u8 = 6;
-let OP_LTE: u8 = 7;
-let OP_GT: u8 = 8;
-let OP_GTE: u8 = 9;
-let OP_ADD: u8 = 10;
-let OP_SUB: u8 = 11;
-let OP_MUL: u8 = 12;
-let OP_DIV: u8 = 13;
-let OP_MOD: u8 = 14;
-let OP_CONCAT: u8 = 15;
-let OP_LIKE: u8 = 16;
-let OP_ILIKE: u8 = 17;
-let OP_NOT_LIKE: u8 = 18;
-let OP_NOT_ILIKE: u8 = 19;
-let OP_JSON_GET: u8 = 20;
-let OP_JSON_GET_TEXT: u8 = 21;
-let OP_JSON_PATH: u8 = 22;
-let OP_JSON_PATH_TEXT: u8 = 23;
-let OP_CONTAINS: u8 = 24;
-let OP_CONTAINED: u8 = 25;
-let OP_REGEX: u8 = 26;
-let OP_NEG: u8 = 27;
-let OP_POS: u8 = 28;
-
-let JOIN_INNER: u8 = 1;
-let JOIN_LEFT: u8 = 2;
-let JOIN_RIGHT: u8 = 3;
-let JOIN_FULL: u8 = 4;
-let JOIN_CROSS: u8 = 5;
-
-let SET_UNION: u8 = 1;
-let SET_INTERSECT: u8 = 2;
-let SET_EXCEPT: u8 = 3;
 
 enum PgSym {
     Empty,
@@ -199,7 +198,10 @@ enum PgSym {
     Node { r: Expr..& },
     OptNode { r: Expr..&? },
     Flag { b: bool },
-    Code { v: u8 },
+    Join { k: JoinKind },
+    Set { op: SetOp },
+    Nulls { o: NullsOrder },
+    Mat { m: Materialized },
     WithInfo { ctes: Expr..&?, rec: bool },
     ColMods { not_null: bool, primary_key: bool, def_expr: Expr..&? },
 
@@ -240,10 +242,31 @@ inline fn pg_as_Flag(s: PgSym) -> PgSym.Flag {
     }
 }
 
-inline fn pg_as_Code(s: PgSym) -> PgSym.Code {
+inline fn pg_as_Join(s: PgSym) -> PgSym.Join {
     match s {
-        Code v => v,
-        _ => abort("pg: expected PgSym.Code"),
+        Join v => v,
+        _ => abort("pg: expected PgSym.Join"),
+    }
+}
+
+inline fn pg_as_Set(s: PgSym) -> PgSym.Set {
+    match s {
+        Set v => v,
+        _ => abort("pg: expected PgSym.Set"),
+    }
+}
+
+inline fn pg_as_Nulls(s: PgSym) -> PgSym.Nulls {
+    match s {
+        Nulls v => v,
+        _ => abort("pg: expected PgSym.Nulls"),
+    }
+}
+
+inline fn pg_as_Mat(s: PgSym) -> PgSym.Mat {
+    match s {
+        Mat v => v,
+        _ => abort("pg: expected PgSym.Mat"),
     }
 }
 
@@ -2469,11 +2492,11 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         16 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[1]).r, next: null }) }; },
         17 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[3]).r, next: pg_as_Node(pg_v[1]).r }) }; },
         18 => { assert(pg_v.len > 6);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Cte { name: pg_as_Node(pg_v[1]).r, cols: pg_as_OptNode(pg_v[2]).r, stmt: pg_as_Node(pg_v[6]).r, materialized: pg_as_Code(pg_v[4]).v }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Cte { name: pg_as_Node(pg_v[1]).r, cols: pg_as_OptNode(pg_v[2]).r, stmt: pg_as_Node(pg_v[6]).r, materialized: pg_as_Mat(pg_v[4]).m }) };
             },
-        19 => { pg_val = PgSym.Code { v: 0 }; },
-        20 => { pg_val = PgSym.Code { v: 1 }; },
-        21 => { pg_val = PgSym.Code { v: 2 }; },
+        19 => { pg_val = PgSym.Mat { m: Materialized.Default }; },
+        20 => { pg_val = PgSym.Mat { m: Materialized.Yes }; },
+        21 => { pg_val = PgSym.Mat { m: Materialized.No }; },
         22 => { assert(pg_v.len > 4); if pg_rhs_len > 0 { pg_val = pg_v[1]; } else { pg_val = PgSym.Empty; }
                 if pg_as_OptNode(pg_v[2]).r || pg_as_OptNode(pg_v[3]).r || pg_as_OptNode(pg_v[4]).r {
                     pg_val = PgSym.Node { r: ctx.nodes.push(Expr.SelectWrap {
@@ -2490,12 +2513,12 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
             },
         25 => { assert(pg_v.len > 4);
                 pg_val = PgSym.Node { r: ctx.nodes.push(Expr.SetOpStmt {
-                    op: pg_as_Code(pg_v[2]).v, all: pg_as_Flag(pg_v[3]).b, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r,
+                    op: pg_as_Set(pg_v[2]).op, all: pg_as_Flag(pg_v[3]).b, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r,
                 }) };
             },
-        26 => { pg_val = PgSym.Code { v: SET_UNION }; },
-        27 => { pg_val = PgSym.Code { v: SET_INTERSECT }; },
-        28 => { pg_val = PgSym.Code { v: SET_EXCEPT }; },
+        26 => { pg_val = PgSym.Set { op: SetOp.Union }; },
+        27 => { pg_val = PgSym.Set { op: SetOp.Intersect }; },
+        28 => { pg_val = PgSym.Set { op: SetOp.Except }; },
         29 => { pg_val = PgSym.Flag { b: false }; },
         30 => { pg_val = PgSym.Flag { b: true }; },
         31 => { pg_val = PgSym.Flag { b: false }; },
@@ -2544,16 +2567,16 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
             },
         58 => { assert(pg_v.len > 2); pg_val = pg_as_Node(pg_v[2]); },
         59 => { assert(pg_v.len > 5);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Join { kind: pg_as_Code(pg_v[2]).v, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r, cond: pg_as_Node(pg_v[5]).r }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Join { kind: pg_as_Join(pg_v[2]).k, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r, cond: pg_as_Node(pg_v[5]).r }) };
             },
         60 => { assert(pg_v.len > 4);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Join { kind: JOIN_CROSS, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r, cond: null }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Join { kind: JoinKind.Cross, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r, cond: null }) };
             },
-        61 => { pg_val = PgSym.Code { v: JOIN_INNER }; },
-        62 => { pg_val = PgSym.Code { v: JOIN_INNER }; },
-        63 => { pg_val = PgSym.Code { v: JOIN_LEFT }; },
-        64 => { pg_val = PgSym.Code { v: JOIN_RIGHT }; },
-        65 => { pg_val = PgSym.Code { v: JOIN_FULL }; },
+        61 => { pg_val = PgSym.Join { k: JoinKind.Inner }; },
+        62 => { pg_val = PgSym.Join { k: JoinKind.Inner }; },
+        63 => { pg_val = PgSym.Join { k: JoinKind.Left }; },
+        64 => { pg_val = PgSym.Join { k: JoinKind.Right }; },
+        65 => { pg_val = PgSym.Join { k: JoinKind.Full }; },
         66 => { pg_val = PgSym.Flag { b: false }; },
         67 => { pg_val = PgSym.Flag { b: true }; },
         68 => { assert(pg_v.len > 2); pg_val = pg_as_Node(pg_v[2]); },
@@ -2569,14 +2592,14 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         78 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[1]).r, next: null }) }; },
         79 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[3]).r, next: pg_as_Node(pg_v[1]).r }) }; },
         80 => { assert(pg_v.len > 3);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.OrderItem { expr: pg_as_Node(pg_v[1]).r, desc: pg_as_Flag(pg_v[2]).b, nulls: pg_as_Code(pg_v[3]).v }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.OrderItem { expr: pg_as_Node(pg_v[1]).r, desc: pg_as_Flag(pg_v[2]).b, nulls: pg_as_Nulls(pg_v[3]).o }) };
             },
         81 => { pg_val = PgSym.Flag { b: false }; },
         82 => { pg_val = PgSym.Flag { b: false }; },
         83 => { pg_val = PgSym.Flag { b: true }; },
-        84 => { pg_val = PgSym.Code { v: 0 }; },
-        85 => { pg_val = PgSym.Code { v: 1 }; },
-        86 => { pg_val = PgSym.Code { v: 2 }; },
+        84 => { pg_val = PgSym.Nulls { o: NullsOrder.Default }; },
+        85 => { pg_val = PgSym.Nulls { o: NullsOrder.First }; },
+        86 => { pg_val = PgSym.Nulls { o: NullsOrder.Last }; },
         87 => { pg_val = PgSym.OptNode { r: null }; },
         88 => { assert(pg_v.len > 2); pg_val = PgSym.OptNode { r: pg_as_Node(pg_v[2]).r }; },
         89 => { pg_val = PgSym.OptNode { r: null }; },
@@ -2676,18 +2699,18 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         145 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[1]).r, next: null }) }; },
         146 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.ListNode { item: pg_as_Node(pg_v[3]).r, next: pg_as_Node(pg_v[1]).r }) }; },
         147 => { assert(pg_v.len > 5);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.DropStmt { kind: 1, if_exists: pg_as_Flag(pg_v[3]).b, name: pg_as_Node(pg_v[4]).r, cascade: pg_as_Flag(pg_v[5]).b }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.DropStmt { kind: DropKind.Table, if_exists: pg_as_Flag(pg_v[3]).b, name: pg_as_Node(pg_v[4]).r, cascade: pg_as_Flag(pg_v[5]).b }) };
             },
         148 => { assert(pg_v.len > 5);
-                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.DropStmt { kind: 2, if_exists: pg_as_Flag(pg_v[3]).b, name: pg_as_Node(pg_v[4]).r, cascade: pg_as_Flag(pg_v[5]).b }) };
+                pg_val = PgSym.Node { r: ctx.nodes.push(Expr.DropStmt { kind: DropKind.Index, if_exists: pg_as_Flag(pg_v[3]).b, name: pg_as_Node(pg_v[4]).r, cascade: pg_as_Flag(pg_v[5]).b }) };
             },
         149 => { pg_val = PgSym.Flag { b: false }; },
         150 => { pg_val = PgSym.Flag { b: true }; },
         151 => { pg_val = PgSym.Flag { b: false }; },
-        152 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: 1 }) }; },
-        153 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: 2 }) }; },
-        154 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: 3 }) }; },
-        155 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: 4 }) }; },
+        152 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: TxKind.Begin }) }; },
+        153 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: TxKind.Commit }) }; },
+        154 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: TxKind.Rollback }) }; },
+        155 => { pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TxStmt { kind: TxKind.Savepoint }) }; },
         156 => { assert(pg_v.len > 2);
                 pg_val = PgSym.Node { r: ctx.nodes.push(Expr.TypeName { name: pg_as_Node(pg_v[1]).r, mods: pg_as_OptNode(pg_v[2]).r, array_dims: 0 }) };
             },
@@ -2704,25 +2727,25 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         166 => { assert(pg_v.len > 1); pg_val = PgSym.OptNode { r: pg_as_Node(pg_v[1]).r }; },
         167 => { pg_val = PgSym.OptNode { r: null }; },
         168 => { assert(pg_v.len > 1); pg_val = PgSym.OptNode { r: pg_as_Node(pg_v[1]).r }; },
-        170 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: OP_NOT, inner: pg_as_Node(pg_v[2]).r }) }; },
-        171 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_OR, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        172 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_AND, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        173 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_EQ, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        174 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_NEQ, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        175 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_LT, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        176 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_LTE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        177 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_GT, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        178 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_GTE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        179 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_LIKE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        180 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_ILIKE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        181 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_NOT_LIKE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r }) }; },
-        182 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_NOT_ILIKE, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r }) }; },
-        183 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 0, negated: false }) }; },
-        184 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 0, negated: true }) }; },
-        185 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 1, negated: false }) }; },
-        186 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 1, negated: true }) }; },
-        187 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 2, negated: false }) }; },
-        188 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: 2, negated: true }) }; },
+        170 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: Op.Not, inner: pg_as_Node(pg_v[2]).r }) }; },
+        171 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Or, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        172 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.And, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        173 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Eq, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        174 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Neq, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        175 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Lt, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        176 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Lte, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        177 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Gt, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        178 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Gte, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        179 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Like, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        180 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.ILike, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        181 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.NotLike, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r }) }; },
+        182 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.NotILike, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[4]).r }) }; },
+        183 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.Null, negated: false }) }; },
+        184 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.Null, negated: true }) }; },
+        185 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.True, negated: false }) }; },
+        186 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.True, negated: true }) }; },
+        187 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.False, negated: false }) }; },
+        188 => { assert(pg_v.len > 1); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.IsTest { expr: pg_as_Node(pg_v[1]).r, kind: IsKind.False, negated: true }) }; },
         189 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.InList { expr: pg_as_Node(pg_v[1]).r, list: pg_as_Node(pg_v[4]).r, negated: false }) }; },
         190 => { assert(pg_v.len > 5); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.InList { expr: pg_as_Node(pg_v[1]).r, list: pg_as_Node(pg_v[5]).r, negated: true }) }; },
         191 => { assert(pg_v.len > 4); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.InSubquery { expr: pg_as_Node(pg_v[1]).r, stmt: pg_as_Node(pg_v[4]).r, negated: false }) }; },
@@ -2779,24 +2802,24 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Subquery { stmt: pg_as_Node(pg_v[2]).r }) };
             },
         214 => { assert(pg_v.len > 2); pg_val = pg_as_Node(pg_v[2]); },
-        215 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: OP_NEG, inner: pg_as_Node(pg_v[2]).r }) }; },
-        216 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: OP_POS, inner: pg_as_Node(pg_v[2]).r }) }; },
-        217 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_ADD, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        218 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_SUB, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        219 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_MUL, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        220 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_DIV, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        221 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_MOD, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        222 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_CONCAT, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        223 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_JSON_GET, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        224 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_JSON_GET_TEXT, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        225 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_JSON_PATH, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        226 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_JSON_PATH_TEXT, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        227 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_CONTAINS, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        228 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_CONTAINED, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        229 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_REGEX, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        230 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_REGEX, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        231 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_REGEX, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
-        232 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: OP_REGEX, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        215 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: Op.Neg, inner: pg_as_Node(pg_v[2]).r }) }; },
+        216 => { assert(pg_v.len > 2); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Unary { op: Op.Pos, inner: pg_as_Node(pg_v[2]).r }) }; },
+        217 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Add, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        218 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Sub, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        219 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Mul, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        220 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Div, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        221 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Mod, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        222 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Concat, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        223 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.JsonGet, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        224 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.JsonGetText, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        225 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.JsonPath, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        226 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.JsonPathText, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        227 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Contains, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        228 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Contained, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        229 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.Regex, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        230 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.RegexI, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        231 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.RegexNot, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
+        232 => { assert(pg_v.len > 3); pg_val = PgSym.Node { r: ctx.nodes.push(Expr.Binary { op: Op.RegexNotI, lhs: pg_as_Node(pg_v[1]).r, rhs: pg_as_Node(pg_v[3]).r }) }; },
         233 => { pg_val = PgSym.Flag { b: false }; },
         234 => { pg_val = PgSym.Flag { b: true }; },
         235 => { pg_val = PgSym.OptNode { r: null }; },

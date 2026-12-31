@@ -19,63 +19,79 @@ import std;
 //     preprocessed translation units parse out of the box.
 
 struct SymEntry {
-    off:        i32 = 0,
-    len:        i32 = 0,
-    scope:      i32 = 0,
+    off:        i32  = 0,
+    len:        i32  = 0,
+    scope:      i32  = 0,
     is_typedef: bool = false,
 }
 
-var c_src_copy:    u8[>..] = [];
-var c_syms:        SymEntry[>..] = [];
-var c_scope:       i32 = 0;
-var c_is_typedef:  bool[>..] = [];
-var c_cur_typedef: bool = false;
-var c_in_params:   i32 = 0;
-
-struct CDoc {
-    decls: i32 = 0,
-    funcs: i32 = 0,
+// Variable-mode top-level C AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.items)` / `from_bytes<CItem..[>..]>`) with zero globals.
+enum CItem {
+    FuncDef { name_off: i32, name_len: i32 },
+    Decl { name_off: i32, name_len: i32, is_typedef: bool },
+    StaticAssert,
 }
 
-fn c_reset(src: const u8[:]) {
-    c_src_copy.clear();
-    c_src_copy.append(src);
-    c_syms.clear();
-    c_scope = 0;
-    c_is_typedef.clear();
-    c_cur_typedef = false;
-    c_in_params = 0;
+root struct CDoc {
+    items:       CItem..[>..]  = [],
+    decls:       i32           = 0,
+    funcs:       i32           = 0,
+    syms:        SymEntry[>..] = [],
+    is_typedef:  bool[>..]     = [],
+    scope:       i32           = 0,
+    cur_typedef: bool          = false,
+    in_params:   i32           = 0,
 }
 
-fn c_push_scope() {
-    c_scope += 1;
-}
-
-fn c_pop_scope() {
-    while c_syms.len > 0 && c_syms[c_syms.len - 1].scope == c_scope {
-        let _ = c_syms.pop();
+inline fn c_item_name(src: const u8[:], item: const CItem..&) -> const u8[:] {
+    match item {
+        FuncDef &f   => if f.name_off >= 0 { src[f.name_off..f.name_off + f.name_len] } else { "" },
+        Decl &d      => if d.name_off >= 0 { src[d.name_off..d.name_off + d.name_len] } else { "" },
+        StaticAssert => "_Static_assert",
     }
-    if c_scope > 0 { c_scope -= 1; }
 }
 
-fn c_push_decl_ctx() {
-    c_is_typedef.push(c_cur_typedef);
-    c_cur_typedef = false;
+fn c_reset(ctx: CDoc&) {
+    ctx.items.clear();
+    ctx.decls = 0;
+    ctx.funcs = 0;
+    ctx.syms.clear();
+    ctx.is_typedef.clear();
+    ctx.scope = 0;
+    ctx.cur_typedef = false;
+    ctx.in_params = 0;
 }
 
-fn c_pop_decl_ctx() {
-    if c_is_typedef.len > 0 {
-        c_cur_typedef = c_is_typedef.pop();
+fn c_push_scope(ctx: CDoc&) {
+    ctx.scope += 1;
+}
+
+fn c_pop_scope(ctx: CDoc&) {
+    while ctx.syms.len > 0 && ctx.syms[ctx.syms.len - 1].scope == ctx.scope {
+        let _ = ctx.syms.pop();
+    }
+    if ctx.scope > 0 { ctx.scope -= 1; }
+}
+
+fn c_push_decl_ctx(ctx: CDoc&) {
+    ctx.is_typedef.push(ctx.cur_typedef);
+    ctx.cur_typedef = false;
+}
+
+fn c_pop_decl_ctx(ctx: CDoc&) {
+    if ctx.is_typedef.len > 0 {
+        ctx.cur_typedef = ctx.is_typedef.pop();
     } else {
-        c_cur_typedef = false;
+        ctx.cur_typedef = false;
     }
 }
 
-fn c_lookup_typedef(name: const u8[:]) -> bool {
-    var i: i32 = (c_syms.len as! i32) - 1;
+fn c_lookup_typedef(ctx: const CDoc&, src: const u8[:], name: const u8[:]) -> bool {
+    var i: i32 = (ctx.syms.len as! i32) - 1;
     while i >= 0 {
-        let e = c_syms[i];
-        if e.len == (name.len as! i32) && c_src_copy[e.off..e.off + e.len] == name {
+        let e = ctx.syms[i];
+        if e.len == (name.len as! i32) && src[e.off..e.off + e.len] == name {
             return e.is_typedef;
         }
         i -= 1;
@@ -83,18 +99,23 @@ fn c_lookup_typedef(name: const u8[:]) -> bool {
     return false;
 }
 
-fn c_declare(off: i32, len: i32) {
+fn c_declare(ctx: CDoc&, off: i32, len: i32) {
     if off < 0 || len <= 0 { return; }
     // Do not register typedefs from parameter lists or struct member fields
-    let is_td = c_cur_typedef && c_in_params == 0;
-    c_syms.push(SymEntry {
+    let is_td = ctx.cur_typedef && ctx.in_params == 0;
+    ctx.syms.push(SymEntry {
         off:        off,
         len:        len,
-        scope:      c_scope,
+        scope:      ctx.scope,
         is_typedef: is_td,
     });
+    if ctx.scope == 0 && ctx.in_params == 0 {
+        ctx.items.push(CItem.Decl { name_off: off, name_len: len, is_typedef: is_td });
+    }
 }
 %}
+
+%lex_ctx
 
 %union {
     N { v: i32 },
@@ -332,15 +353,15 @@ constant_expression
 
 declaration
     : decl_specs_untyped ';'
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; $$ = CSym.N { v: 1 }; }
     | decl_specs_untyped init_declarator_list ';'
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; $$ = CSym.N { v: 1 }; }
     | decl_specs_typed ';'
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; $$ = CSym.N { v: 1 }; }
     | decl_specs_typed redecl_init_declarator_list ';'
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; $$ = CSym.N { v: 1 }; }
     | static_assert_declaration
-        { $$ = CSym.N { v: 1 }; }
+        { if ctx.scope == 0 { ctx.items.push(CItem.StaticAssert); } $$ = CSym.N { v: 1 }; }
     ;
 
 /* Split declaration_specifiers into untyped vs typed so TYPE_NAME is never
@@ -391,8 +412,8 @@ init_declarator_list
     ;
 
 init_declarator
-    : declarator                 { c_declare($1.off, $1.len); $$ = CSym.N { v: 1 }; }
-    | declarator '=' initializer { c_declare($1.off, $1.len); $$ = CSym.N { v: 1 }; }
+    : declarator                 { c_declare(ctx, $1.off, $1.len); $$ = CSym.N { v: 1 }; }
+    | declarator '=' initializer { c_declare(ctx, $1.off, $1.len); $$ = CSym.N { v: 1 }; }
     ;
 
 redecl_init_declarator_list
@@ -401,12 +422,12 @@ redecl_init_declarator_list
     ;
 
 redecl_init_declarator
-    : redecl_declarator                 { c_declare($1.off, $1.len); $$ = CSym.N { v: 1 }; }
-    | redecl_declarator '=' initializer { c_declare($1.off, $1.len); $$ = CSym.N { v: 1 }; }
+    : redecl_declarator                 { c_declare(ctx, $1.off, $1.len); $$ = CSym.N { v: 1 }; }
+    | redecl_declarator '=' initializer { c_declare(ctx, $1.off, $1.len); $$ = CSym.N { v: 1 }; }
     ;
 
 storage_class_specifier
-    : TYPEDEF      { c_cur_typedef = true; $$ = CSym.N { v: 1 }; }
+    : TYPEDEF      { ctx.cur_typedef = true; $$ = CSym.N { v: 1 }; }
     | EXTERN       { $$ = CSym.N { v: 1 }; }
     | STATIC       { $$ = CSym.N { v: 1 }; }
     | THREAD_LOCAL { $$ = CSym.N { v: 1 }; }
@@ -433,9 +454,9 @@ type_specifier_non_td
     ;
 
 struct_or_union_specifier
-    : struct_or_union any_ident '{' { c_push_decl_ctx(); } struct_declaration_list '}' { c_pop_decl_ctx(); $$ = CSym.N { v: 1 }; }
+    : struct_or_union any_ident '{' { c_push_decl_ctx(ctx); } struct_declaration_list '}' { c_pop_decl_ctx(ctx); $$ = CSym.N { v: 1 }; }
     | struct_or_union any_ident '{' '}' { $$ = CSym.N { v: 1 }; }
-    | struct_or_union '{' { c_push_decl_ctx(); } struct_declaration_list '}' { c_pop_decl_ctx(); $$ = CSym.N { v: 1 }; }
+    | struct_or_union '{' { c_push_decl_ctx(ctx); } struct_declaration_list '}' { c_pop_decl_ctx(ctx); $$ = CSym.N { v: 1 }; }
     | struct_or_union '{' '}' { $$ = CSym.N { v: 1 }; }
     | struct_or_union any_ident { $$ = CSym.N { v: 1 }; }
     ;
@@ -560,7 +581,7 @@ direct_declarator
         { $$ = $1; }
     | direct_declarator '[' assignment_expression ']'
         { $$ = $1; }
-    | direct_declarator '(' { c_in_params += 1; } parameter_type_list ')' { c_in_params -= 1; $$ = $1; }
+    | direct_declarator '(' { ctx.in_params += 1; } parameter_type_list ')' { ctx.in_params -= 1; $$ = $1; }
     | direct_declarator '(' ')'
         { $$ = $1; }
     | direct_declarator '(' identifier_list ')'
@@ -595,7 +616,7 @@ redecl_direct_declarator
         { $$ = $1; }
     | redecl_direct_declarator '[' assignment_expression ']'
         { $$ = $1; }
-    | redecl_direct_declarator '(' { c_in_params += 1; } parameter_type_list ')' { c_in_params -= 1; $$ = $1; }
+    | redecl_direct_declarator '(' { ctx.in_params += 1; } parameter_type_list ')' { ctx.in_params -= 1; $$ = $1; }
     | redecl_direct_declarator '(' ')'
         { $$ = $1; }
     | redecl_direct_declarator '(' identifier_list ')'
@@ -665,9 +686,9 @@ direct_abstract_declarator
     | direct_abstract_declarator '[' type_qualifier_list ']'                { $$ = CSym.N { v: 1 }; }
     | direct_abstract_declarator '[' assignment_expression ']'              { $$ = CSym.N { v: 1 }; }
     | '(' ')'                                                               { $$ = CSym.N { v: 1 }; }
-    | '(' { c_in_params += 1; } parameter_type_list ')'                     { c_in_params -= 1; $$ = CSym.N { v: 1 }; }
+    | '(' { ctx.in_params += 1; } parameter_type_list ')'                     { ctx.in_params -= 1; $$ = CSym.N { v: 1 }; }
     | direct_abstract_declarator '(' ')'                                    { $$ = CSym.N { v: 1 }; }
-    | direct_abstract_declarator '(' { c_in_params += 1; } parameter_type_list ')' { c_in_params -= 1; $$ = CSym.N { v: 1 }; }
+    | direct_abstract_declarator '(' { ctx.in_params += 1; } parameter_type_list ')' { ctx.in_params -= 1; $$ = CSym.N { v: 1 }; }
     ;
 
 initializer
@@ -723,7 +744,7 @@ labeled_statement
 
 compound_statement
     : '{' '}'                                                { $$ = CSym.N { v: 0 }; }
-    | '{' { c_push_scope(); } block_item_list '}'            { c_pop_scope(); $$ = $3; }
+    | '{' { c_push_scope(ctx); } block_item_list '}'            { c_pop_scope(ctx); $$ = $3; }
     ;
 
 block_item_list
@@ -772,17 +793,17 @@ jump_statement
 
 function_definition
     : decl_specs_untyped declarator declaration_list compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $2.off, name_len: $2.len }); $$ = CSym.N { v: 1 }; }
     | decl_specs_untyped declarator compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $2.off, name_len: $2.len }); $$ = CSym.N { v: 1 }; }
     | decl_specs_typed redecl_declarator declaration_list compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $2.off, name_len: $2.len }); $$ = CSym.N { v: 1 }; }
     | decl_specs_typed redecl_declarator compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $2.off, name_len: $2.len }); $$ = CSym.N { v: 1 }; }
     | declarator declaration_list compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $1.off, name_len: $1.len }); $$ = CSym.N { v: 1 }; }
     | declarator compound_statement
-        { c_cur_typedef = false; $$ = CSym.N { v: 1 }; }
+        { ctx.cur_typedef = false; ctx.items.push(CItem.FuncDef { name_off: $1.off, name_len: $1.len }); $$ = CSym.N { v: 1 }; }
     ;
 
 declaration_list
@@ -907,7 +928,7 @@ fn scan_quoted(l: CLexer&, quote: u8) -> u32, bool {
     return pos, false;
 }
 
-fn lex(l: CLexer&) -> i32, CSym {
+fn lex(l: CLexer&, ctx: CDoc&) -> i32, CSym {
     let src = l.src;
     let cls = l.cls;
     let n = src.len as! u32;
@@ -1018,7 +1039,7 @@ fn lex(l: CLexer&) -> i32, CSym {
             if w == "__builtin_va_arg" { return BUILTIN_VA_ARG, CSym.Empty; }
             if w == "__builtin_va_list" { return TYPE_NAME, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 }; }
 
-            if c_lookup_typedef(w) {
+            if c_lookup_typedef(ctx, src, w) {
                 return TYPE_NAME, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 };
             }
             return IDENT, CSym.Span { off: pos as! i32, len: (end - pos) as! i32 };
@@ -1139,9 +1160,7 @@ fn parse_c(src: const u8[:], doc: CDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
     c_scan_build(src, cls);
-    c_reset(src);
-    doc.decls = 0;
-    doc.funcs = 0;
+    c_reset(doc);
     var l = CLexer {
         src:     src,
         cls:     cls,

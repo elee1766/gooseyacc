@@ -154,6 +154,7 @@ fn lookup_directive(w: const u8[:]) -> GramTok, bool {
     if w == "error" { return GramTok.Error, true; }
     if w == "init" { return GramTok.Init, true; }
     if w == "scan" { return GramTok.Scan, true; }
+    if w == "lex_ctx" { return GramTok.LexCtx, true; }
     return GramTok.Eof, false;
 }
 
@@ -938,6 +939,10 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
             },
             Scan => {
                 parse_scan_decl(r, pool, g, cfg);
+                t = r.next_token(pool, g, cfg);
+            },
+            LexCtx => {
+                g.lex_takes_ctx = true;
                 t = r.next_token(pool, g, cfg);
             },
             Term, Left, Right, NonAssoc => {

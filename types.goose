@@ -47,6 +47,7 @@ enum GramTok {
     Error,
     Init,
     Scan,
+    LexCtx,
     Char { c: u8 },
 }
 
@@ -237,6 +238,7 @@ root struct Grammar {
     tok_variants:  StrSpan[>..] = [],
     tok_bodies:    StrSpan[>..] = [],
     has_ref_union: bool         = false,
+    lex_takes_ctx: bool         = false,
     // Flat production symbol storage: each prod is [lhs, rhs1, ..., rhsk, -prod_id]
     prod_syms: i32[>..]  = [],
     prods:     Prod[>..] = [],

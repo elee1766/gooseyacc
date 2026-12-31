@@ -15,24 +15,55 @@ import std;
 //   - Full Executable Document + Type System Definition + Type System Extension
 //   - Validates directive location names against the GraphQL spec
 
-struct GqlDoc {
-    src:     const u8[:] = "",
-    defs:    i32 = 0,
-    sem_err: bool = false,
-    err_msg: u8[>..] = "",
+enum GqlOpType { Query, Mutation, Subscription }
+
+// Variable-mode top-level GraphQL AST stored in a contiguous grow-only arena.
+// Position-independent (`to_bytes(doc.items)` / `from_bytes<GqlDef..[>..]>`).
+enum GqlDef {
+    ShorthandQuery,
+    Operation { op: GqlOpType, name_off: i32 },
+    Fragment { name_off: i32, on_off: i32 },
+    Schema,
+    Scalar { name_off: i32 },
+    Object { name_off: i32 },
+    Interface { name_off: i32 },
+    Union { name_off: i32 },
+    Enum { name_off: i32 },
+    Input { name_off: i32 },
+    Directive { name_off: i32 },
+    Extend { name_off: i32 },
+}
+
+root struct GqlDoc {
+    src:     const u8[:]  = "",
+    items:   GqlDef..[>..] = [],
+    defs:    i32          = 0,
+    sem_err: bool         = false,
+    err_msg: u8[..128]    = "",
 }
 
 fn is_ident_cont(c: u8) -> bool {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
-fn check_dir_loc(doc: GqlDoc&, off: i32) -> bool {
-    if off < 0 { return false; }
+inline fn gql_ident(src: const u8[:], off: i32) -> const u8[:] {
+    if off < 0 { return ""; }
     var end = off;
-    while end < doc.src.len && is_ident_cont(doc.src[end]) {
-        end += 1;
+    while end < src.len && is_ident_cont(src[end]) { end += 1; }
+    return src[off..end];
+}
+
+fn gql_fail(doc: GqlDoc&, msg: const u8[:]) {
+    if !doc.sem_err {
+        doc.sem_err = true;
+        doc.err_msg.clear();
+        let n = if msg.len > 128 { 128 } else { msg.len };
+        doc.err_msg.append(msg[..n]);
     }
-    let s = doc.src[off..end];
+}
+
+fn check_dir_loc(doc: const GqlDoc&, off: i32) -> bool {
+    let s = gql_ident(doc.src, off);
     return s == "QUERY" || s == "MUTATION" || s == "SUBSCRIPTION" || s == "FIELD"
         || s == "FRAGMENT_DEFINITION" || s == "FRAGMENT_SPREAD" || s == "INLINE_FRAGMENT"
         || s == "VARIABLE_DEFINITION" || s == "SCHEMA" || s == "SCALAR" || s == "OBJECT"
@@ -46,6 +77,7 @@ enum GqlSym {
 
     N { v: i32 },
     Off { off: i32 },
+    Op { k: GqlOpType },
 
 }
 
@@ -60,6 +92,13 @@ inline fn gql_as_Off(s: GqlSym) -> GqlSym.Off {
     match s {
         Off v => v,
         _ => abort("gql: expected GqlSym.Off"),
+    }
+}
+
+inline fn gql_as_Op(s: GqlSym) -> GqlSym.Op {
+    match s {
+        Op v => v,
+        _ => abort("gql: expected GqlSym.Op"),
     }
 }
 
@@ -435,9 +474,10 @@ fn parse_graphql(src: const u8[:], doc: GqlDoc&) -> bool, u8[>..] {
     cls.resize(src.len, 0);
     gql_scan_build(src, cls);
     doc.src = src;
+    doc.items.clear();
     doc.defs = 0;
     doc.sem_err = false;
-    doc.err_msg = "";
+    doc.err_msg.clear();
     var l = GqlLexer {
         src:     src,
         cls:     cls,
@@ -1098,41 +1138,41 @@ fn gql_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         2 => { assert(gql_v.len > 1); ctx.defs = gql_as_N(gql_v[1]).v; gql_val = gql_as_N(gql_v[1]); },
         3 => { gql_val = GqlSym.N { v: 1 }; },
         4 => { assert(gql_v.len > 1); gql_val = GqlSym.N { v: gql_as_N(gql_v[1]).v + 1 }; },
-        5 => { gql_val = GqlSym.N { v: 1 }; },
+        5 => { ctx.items.push(GqlDef.ShorthandQuery); gql_val = GqlSym.N { v: 1 }; },
         6 => { gql_val = GqlSym.N { v: 1 }; },
         7 => { gql_val = GqlSym.N { v: 1 }; },
         8 => { gql_val = GqlSym.N { v: 0 }; },
         9 => { gql_val = GqlSym.N { v: 1 }; },
-        10 => { gql_val = GqlSym.N { v: 1 }; },
-        11 => { gql_val = GqlSym.N { v: 1 }; },
-        12 => { gql_val = GqlSym.N { v: 1 }; },
-        13 => { gql_val = GqlSym.N { v: 1 }; },
-        14 => { gql_val = GqlSym.N { v: 1 }; },
-        15 => { gql_val = GqlSym.N { v: 1 }; },
-        16 => { gql_val = GqlSym.N { v: 1 }; },
-        17 => { gql_val = GqlSym.N { v: 1 }; },
-        18 => { gql_val = GqlSym.N { v: 1 }; },
-        19 => { gql_val = GqlSym.N { v: 1 }; },
-        20 => { gql_val = GqlSym.N { v: 1 }; },
-        21 => { gql_val = GqlSym.N { v: 1 }; },
-        22 => { gql_val = GqlSym.N { v: 1 }; },
-        23 => { gql_val = GqlSym.N { v: 1 }; },
-        24 => { gql_val = GqlSym.N { v: 1 }; },
-        25 => { gql_val = GqlSym.N { v: 1 }; },
-        26 => { gql_val = GqlSym.N { v: 1 }; },
-        27 => { gql_val = GqlSym.N { v: 1 }; },
-        28 => { gql_val = GqlSym.N { v: 1 }; },
-        29 => { gql_val = GqlSym.N { v: 1 }; },
-        30 => { gql_val = GqlSym.N { v: 1 }; },
-        31 => { gql_val = GqlSym.N { v: 1 }; },
-        32 => { gql_val = GqlSym.N { v: 1 }; },
-        33 => { gql_val = GqlSym.N { v: 1 }; },
-        34 => { gql_val = GqlSym.N { v: 1 }; },
-        35 => { gql_val = GqlSym.N { v: 1 }; },
-        36 => { gql_val = GqlSym.N { v: 1 }; },
-        37 => { gql_val = GqlSym.N { v: 1 }; },
-        38 => { gql_val = GqlSym.N { v: 2 }; },
-        39 => { gql_val = GqlSym.N { v: 3 }; },
+        10 => { assert(gql_v.len > 1); ctx.items.push(GqlDef.Operation { op: gql_as_Op(gql_v[1]).k, name_off: -1 }); gql_val = GqlSym.N { v: 1 }; },
+        11 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Operation { op: gql_as_Op(gql_v[1]).k, name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        12 => { assert(gql_v.len > 4); ctx.items.push(GqlDef.Fragment { name_off: gql_as_Off(gql_v[2]).off, on_off: gql_as_Off(gql_v[4]).off }); gql_val = GqlSym.N { v: 1 }; },
+        13 => { ctx.items.push(GqlDef.Schema); gql_val = GqlSym.N { v: 1 }; },
+        14 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Scalar { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        15 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Object { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        16 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Interface { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        17 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Union { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        18 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Enum { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        19 => { assert(gql_v.len > 2); ctx.items.push(GqlDef.Input { name_off: gql_as_Off(gql_v[2]).off }); gql_val = GqlSym.N { v: 1 }; },
+        20 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Directive { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        21 => { ctx.items.push(GqlDef.Extend { name_off: -1 }); gql_val = GqlSym.N { v: 1 }; },
+        22 => { ctx.items.push(GqlDef.Extend { name_off: -1 }); gql_val = GqlSym.N { v: 1 }; },
+        23 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        24 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        25 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        26 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        27 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        28 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        29 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        30 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        31 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        32 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        33 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        34 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        35 => { assert(gql_v.len > 3); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[3]).off }); gql_val = GqlSym.N { v: 1 }; },
+        36 => { assert(gql_v.len > 4); ctx.items.push(GqlDef.Extend { name_off: gql_as_Off(gql_v[4]).off }); gql_val = GqlSym.N { v: 1 }; },
+        37 => { gql_val = GqlSym.Op { k: GqlOpType.Query }; },
+        38 => { gql_val = GqlSym.Op { k: GqlOpType.Mutation }; },
+        39 => { gql_val = GqlSym.Op { k: GqlOpType.Subscription }; },
         40 => { gql_val = GqlSym.N { v: 0 }; },
         41 => { assert(gql_v.len > 2); gql_val = gql_as_N(gql_v[2]); },
         42 => { gql_val = GqlSym.N { v: 1 }; },
