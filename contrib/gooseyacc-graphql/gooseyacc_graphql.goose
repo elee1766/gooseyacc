@@ -183,7 +183,16 @@ fn hex_val(c: u8) -> i32 {
     return -1;
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i32 = 0;
     let n = s.len;
     while i < n {
@@ -434,8 +443,7 @@ fn lex(l: GqlLexer&) -> i32, GqlSym {
         return scan_number(l);
     }
     if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' {
-        var end = pos + 1;
-        while end < n && is_ident_cont(src[end]) { end += 1; }
+        let end = gql_skip_ident(cls, pos + 1);
         l.pos = end;
         let w = src[pos..end];
         if w == "query" { return KW_QUERY, GqlSym.Empty; }
@@ -472,7 +480,7 @@ fn parse_graphql(src: const u8[:], doc: GqlDoc&) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    gql_scan_build(src, cls);
+    gql_scan_build_par(src, cls);
     doc.src = src;
     doc.items.clear();
     doc.defs = 0;
@@ -908,7 +916,7 @@ const gql_error_messages: GqlErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let GQL_DEBUG = false;
+const GQL_DEBUG = false;
 let gql_error_verbose = true;
 
 let GQL_FLAG = -32768;
@@ -992,7 +1000,6 @@ fn gql_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn gql_lex1<L>(lex: L&) -> i32, i32, GqlSym {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -1017,7 +1024,7 @@ inline fn gql_lex1<L>(lex: L&) -> i32, i32, GqlSym {
     if tok == 0 {
         tok = gql_tok2[1];
     }
-    if GQL_DEBUG {
+    const if GQL_DEBUG {
         print("lex ", gql_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -1368,21 +1375,36 @@ fn gql_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 gql_vals[gql_top] = gql_val;
             }
             if gql_rhs_len > 1 {
-                gql_states.pop_n(gql_rhs_len - 1);
-                gql_vals.pop_n(gql_rhs_len - 1);
+                gql_states.pop_n(gql_rhs_len - 1); gql_vals.pop_n(gql_rhs_len - 1);
             }
         }
     }
 }
 let GQL_SCAN_WS: u8 = 1;
 let GQL_SCAN_WS_8: u64 = 72340172838076673;
+let GQL_SCAN_IDENT: u8 = 2;
+let GQL_SCAN_IDENT_8: u64 = 144680345676153346;
 
 fn gql_scan_build(src: const u8[:], cls: distinct u8[:]) {
     simd for i in src.len {
         let c = src[i];
         var m: u8 = 0;
         if c == 32 || c == 9 || c == 10 || c == 13 || c == 44 { m |= 1; }
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 { m |= 2; }
         cls[i] = m;
+    }
+}
+
+fn gql_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        gql_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        gql_scan_build(s, d);
     }
 }
 
@@ -1428,6 +1450,41 @@ inline fn gql_skip_ws(cls: const u8[:], start: u32) -> u32 {
         pos += 8;
     }
     while pos < cls.len && (cls[pos] & GQL_SCAN_WS) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn gql_find_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = gql_scan_u64le(cls, pos) & GQL_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & GQL_SCAN_IDENT) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn gql_skip_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & GQL_SCAN_IDENT) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~gql_scan_u64le(cls, pos)) & GQL_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & GQL_SCAN_IDENT) != 0 {
         pos += 1;
     }
     return pos as! u32;

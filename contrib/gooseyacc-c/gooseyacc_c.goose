@@ -471,8 +471,7 @@ fn lex(l: CLexer&, ctx: CDoc&) -> i32, CSym {
 
         // Identifiers, keywords, and glibc header extensions
         if is_alpha(c) {
-            var end = pos + 1;
-            while end < n && is_alnum(src[end]) { end += 1; }
+            let end = c_skip_ident(cls, pos + 1);
             let w = src[pos..end];
             // GNU C extensions used in preprocessed glibc headers
             if w == "__extension__" {
@@ -664,7 +663,7 @@ fn error(l: CLexer&, msg: const u8[:]) {
 fn parse_c(src: const u8[:], doc: CDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    c_scan_build(src, cls);
+    c_scan_build_par(src, cls);
     c_reset(doc);
     var l = CLexer {
         src:     src,
@@ -1610,7 +1609,7 @@ const c_error_messages: CErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let C_DEBUG = false;
+const C_DEBUG = false;
 let c_error_verbose = true;
 
 let C_FLAG = -32768;
@@ -1694,7 +1693,6 @@ fn c_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn c_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, CSym {
     let ch, lval = lex.lex(ctx);
     var tok: i32 = 0;
@@ -1719,7 +1717,7 @@ inline fn c_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, CSym {
     if tok == 0 {
         tok = c_tok2[1];
     }
-    if C_DEBUG {
+    const if C_DEBUG {
         print("lex ", c_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -2150,21 +2148,36 @@ fn c_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 c_vals[c_top] = c_val;
             }
             if c_rhs_len > 1 {
-                c_states.pop_n(c_rhs_len - 1);
-                c_vals.pop_n(c_rhs_len - 1);
+                c_states.pop_n(c_rhs_len - 1); c_vals.pop_n(c_rhs_len - 1);
             }
         }
     }
 }
 let C_SCAN_WS: u8 = 1;
 let C_SCAN_WS_8: u64 = 72340172838076673;
+let C_SCAN_IDENT: u8 = 2;
+let C_SCAN_IDENT_8: u64 = 144680345676153346;
 
 fn c_scan_build(src: const u8[:], cls: distinct u8[:]) {
     simd for i in src.len {
         let c = src[i];
         var m: u8 = 0;
         if c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12 { m |= 1; }
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 36 { m |= 2; }
         cls[i] = m;
+    }
+}
+
+fn c_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        c_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        c_scan_build(s, d);
     }
 }
 
@@ -2210,6 +2223,41 @@ inline fn c_skip_ws(cls: const u8[:], start: u32) -> u32 {
         pos += 8;
     }
     while pos < cls.len && (cls[pos] & C_SCAN_WS) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn c_find_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = c_scan_u64le(cls, pos) & C_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & C_SCAN_IDENT) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn c_skip_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & C_SCAN_IDENT) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~c_scan_u64le(cls, pos)) & C_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & C_SCAN_IDENT) != 0 {
         pos += 1;
     }
     return pos as! u32;

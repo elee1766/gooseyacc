@@ -65,6 +65,7 @@ fn lua_fail(d: LuaDoc&, msg: const u8[:]) {
 }
 
 %scan ws = ' ' | '\t' | '\n' | '\r' | 11 | 12
+%scan ident = 'a'..'z' | 'A'..'Z' | '0'..'9' | '_'
 
 %token NAME NUM STR
 %token KW_AND KW_BREAK KW_DO KW_ELSE KW_ELSEIF KW_END KW_FALSE KW_FOR
@@ -629,8 +630,7 @@ fn lex(l: LuaLexer&) -> i32, LuaSym {
 
     // Identifiers and keywords
     if is_alpha(c) {
-        var end = pos + 1;
-        while end < n && (is_alpha(src[end]) || is_digit(src[end])) { end += 1; }
+        let end = lua_skip_ident(cls, pos + 1);
         l.pos = end;
         let w = src[pos..end];
         if w == "and" { return KW_AND, LuaSym.Empty; }
@@ -723,7 +723,7 @@ fn error(l: LuaLexer&, msg: const u8[:]) {
 fn parse_lua(src: const u8[:], doc: LuaDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    lua_scan_build(src, cls);
+    lua_scan_build_par(src, cls);
 
     // Lua skips optional UTF-8 BOM and initial `#!...` shebang line
     var start: u32 = 0;

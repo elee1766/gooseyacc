@@ -83,6 +83,14 @@ checkfree recursive fn walk_json5(v: const J5Node..&) -> u64 {
     }
 }
 
+// Data-parallel AST walk over live JSON5 roots (`par for`, zero-copy shared memory).
+fn par_walk_json5(roots: const (const J5Node..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_json5(roots[i]);
+    }
+}
+
 enum J5Sym {
     Empty,
 
@@ -411,7 +419,7 @@ fn error(l: J5Lexer&, msg: const u8[:]) {
 fn parse_json5(src: const u8[:], doc: J5Doc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    j5_scan_build(src, cls);
+    j5_scan_build_par(src, cls);
     var l = J5Lexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = j5_parse(l, doc);
     if rc != 0 || l.had_err {
@@ -532,7 +540,7 @@ const j5_error_messages: J5ErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let J5_DEBUG = false;
+const J5_DEBUG = false;
 let j5_error_verbose = true;
 
 let J5_FLAG = -32768;
@@ -616,7 +624,6 @@ fn j5_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn j5_lex1<L>(lex: L&) -> i32, i32, J5Tok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -641,7 +648,7 @@ inline fn j5_lex1<L>(lex: L&) -> i32, i32, J5Tok {
     if tok == 0 {
         tok = j5_tok2[1];
     }
-    if J5_DEBUG {
+    const if J5_DEBUG {
         print("lex ", j5_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -833,8 +840,7 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 j5_vals[j5_top] = j5_val;
             }
             if j5_rhs_len > 1 {
-                j5_states.pop_n(j5_rhs_len - 1);
-                j5_vals.pop_n(j5_rhs_len - 1);
+                j5_states.pop_n(j5_rhs_len - 1); j5_vals.pop_n(j5_rhs_len - 1);
             }
         }
     }
@@ -851,6 +857,19 @@ fn j5_scan_build(src: const u8[:], cls: distinct u8[:]) {
         if c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12 { m |= 1; }
         if c == 34 || c == 39 || c == 92 || c == 10 || c == 13 { m |= 2; }
         cls[i] = m;
+    }
+}
+
+fn j5_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        j5_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        j5_scan_build(s, d);
     }
 }
 

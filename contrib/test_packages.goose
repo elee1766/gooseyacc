@@ -43,6 +43,13 @@ fn main() {
     }
     let jrest, jrok = from_bytes<gooseyacc_json::Json..[>..]>(to_bytes(jdoc.nodes));
     assert(jrok && jrest.len == jdoc.nodes.len);
+    var jw: u64[1] = [0];
+    gooseyacc_json::par_walk_json(jdoc.roots, jw);
+    assert(jw[0] > 0);
+    let ndok, ndcnt = gooseyacc_json::validate_lines_par("{\"a\":1}\n[1,2,3]\ntrue\n\"hello\"\n");
+    assert(ndok && ndcnt == 4);
+    let ndbad, _ = gooseyacc_json::validate_lines_par("{\"a\":1}\n[bad]\n");
+    assert(!ndbad);
 
     // 2. gooseyacc_json5 (DOM helpers + checkfree walk + from_bytes)
     let j5src = "{ a: 0xFF, /* ok */ name: 'goose' }";
@@ -59,6 +66,9 @@ fn main() {
     }
     let j5rest, j5rok = from_bytes<gooseyacc_json5::J5Node..[>..]>(to_bytes(j5.nodes));
     assert(j5rok && j5rest.len == j5.nodes.len);
+    var j5w: u64[1] = [0];
+    gooseyacc_json5::par_walk_json5(j5.roots, j5w);
+    assert(j5w[0] > 0);
 
     // 3. gooseyacc_jmespath (typed JmUnaryOp/JmBinOp + full child links + checkfree walk + from_bytes)
     let jmsrc = "people[?age > `20`].{n: name, args: length(@)}";
@@ -67,6 +77,9 @@ fn main() {
     assert(jmok && jm.roots.len == 1 && gooseyacc_jmespath::walk_jmespath(jm.roots[0]) > 0);
     let jmrest, jmrok = from_bytes<gooseyacc_jmespath::JmNode..[>..]>(to_bytes(jm.nodes));
     assert(jmrok && jmrest.len == jm.nodes.len);
+    var jmw: u64[1] = [0];
+    gooseyacc_jmespath::par_walk_jmespath(jm.roots, jmw);
+    assert(jmw[0] > 0);
 
     // 4. gooseyacc_toml (zero globals + enum ValKind/TableKind/LexMode + navigation helpers)
     var td = gooseyacc_toml::TomlDoc { .. };
@@ -111,6 +124,15 @@ fn main() {
     assert(wok1 && wok2 && wd.roots.len == 1 && gooseyacc_wat::walk_wat(wd.roots[0]) > 0);
     let wrest, wrok = from_bytes<gooseyacc_wat::WatNode..[>..]>(to_bytes(wd.nodes));
     assert(wrok && wrest.len == wd.nodes.len);
+    var ww: u64[1] = [0];
+    gooseyacc_wat::par_walk_wat(wd.roots, ww);
+    assert(ww[0] > 0);
+    let wb = "(module (func (nop)))(module (memory 1))";
+    let wstarts: u32[2] = [0, 21];
+    let wends:   u32[2] = [21, 40];
+    var wok_arr: bool[2] = [false, false];
+    gooseyacc_wat::validate_wat_batch_par(wb, wstarts, wends, wok_arr);
+    assert(wok_arr[0] && wok_arr[1]);
 
     // 7. gooseyacc_lua (enum PrefixKind + root struct + LuaStmt AST + from_bytes)
     var ld = gooseyacc_lua::LuaDoc { .. };

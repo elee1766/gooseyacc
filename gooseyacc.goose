@@ -9,7 +9,7 @@ import .scan;
 import .pull;
 
 fn usage() {
-    write_stderr("usage: gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] input.y\n");
+    write_stderr("usage: gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] [-fixed-stack] input.y\n");
     exit(1);
 }
 
@@ -50,6 +50,9 @@ fn parse_cli(cfg: Config&) {
             i += 1;
         } else if a == "-pull" || a == "--pull" {
             cfg.emit_pull = true;
+            i += 1;
+        } else if a == "-fixed-stack" || a == "--fixed-stack" {
+            cfg.fixed_stack = true;
             i += 1;
         } else if a == "-h" || a == "--help" {
             usage();

@@ -76,6 +76,14 @@ checkfree recursive fn walk_jmespath(n: const JmNode..&) -> u64 {
     }
 }
 
+// Data-parallel AST walk over live JMESPath roots (`par for`, zero-copy shared memory).
+fn par_walk_jmespath(roots: const (const JmNode..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_jmespath(roots[i]);
+    }
+}
+
 enum JmSym {
     Empty,
 
@@ -433,7 +441,7 @@ fn error(l: JmLexer&, msg: const u8[:]) {
 fn parse_jmespath(src: const u8[:], ast: JmAst&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    jm_scan_build(src, cls);
+    jm_scan_build_par(src, cls);
     var l = JmLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = jm_parse(l, ast);
     if rc != 0 || l.had_err {
@@ -599,7 +607,7 @@ const jm_error_messages: JmErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let JM_DEBUG = false;
+const JM_DEBUG = false;
 let jm_error_verbose = true;
 
 let JM_FLAG = -32768;
@@ -683,7 +691,6 @@ fn jm_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn jm_lex1<L>(lex: L&) -> i32, i32, JmTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -708,7 +715,7 @@ inline fn jm_lex1<L>(lex: L&) -> i32, i32, JmTok {
     if tok == 0 {
         tok = jm_tok2[1];
     }
-    if JM_DEBUG {
+    const if JM_DEBUG {
         print("lex ", jm_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -922,8 +929,7 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 jm_vals[jm_top] = jm_val;
             }
             if jm_rhs_len > 1 {
-                jm_states.pop_n(jm_rhs_len - 1);
-                jm_vals.pop_n(jm_rhs_len - 1);
+                jm_states.pop_n(jm_rhs_len - 1); jm_vals.pop_n(jm_rhs_len - 1);
             }
         }
     }
@@ -937,6 +943,19 @@ fn jm_scan_build(src: const u8[:], cls: distinct u8[:]) {
         var m: u8 = 0;
         if c == 32 || c == 9 || c == 10 || c == 13 { m |= 1; }
         cls[i] = m;
+    }
+}
+
+fn jm_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        jm_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        jm_scan_build(s, d);
     }
 }
 

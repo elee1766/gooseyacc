@@ -477,8 +477,7 @@ fn lex(l: LuaLexer&) -> i32, LuaSym {
 
     // Identifiers and keywords
     if is_alpha(c) {
-        var end = pos + 1;
-        while end < n && (is_alpha(src[end]) || is_digit(src[end])) { end += 1; }
+        let end = lua_skip_ident(cls, pos + 1);
         l.pos = end;
         let w = src[pos..end];
         if w == "and" { return KW_AND, LuaSym.Empty; }
@@ -571,7 +570,7 @@ fn error(l: LuaLexer&, msg: const u8[:]) {
 fn parse_lua(src: const u8[:], doc: LuaDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    lua_scan_build(src, cls);
+    lua_scan_build_par(src, cls);
 
     // Lua skips optional UTF-8 BOM and initial `#!...` shebang line
     var start: u32 = 0;
@@ -893,7 +892,7 @@ const lua_error_messages: LuaErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let LUA_DEBUG = false;
+const LUA_DEBUG = false;
 let lua_error_verbose = true;
 
 let LUA_FLAG = -32768;
@@ -977,7 +976,6 @@ fn lua_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn lua_lex1<L>(lex: L&) -> i32, i32, LuaSym {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -1002,7 +1000,7 @@ inline fn lua_lex1<L>(lex: L&) -> i32, i32, LuaSym {
     if tok == 0 {
         tok = lua_tok2[1];
     }
-    if LUA_DEBUG {
+    const if LUA_DEBUG {
         print("lex ", lua_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -1274,21 +1272,36 @@ fn lua_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 lua_vals[lua_top] = lua_val;
             }
             if lua_rhs_len > 1 {
-                lua_states.pop_n(lua_rhs_len - 1);
-                lua_vals.pop_n(lua_rhs_len - 1);
+                lua_states.pop_n(lua_rhs_len - 1); lua_vals.pop_n(lua_rhs_len - 1);
             }
         }
     }
 }
 let LUA_SCAN_WS: u8 = 1;
 let LUA_SCAN_WS_8: u64 = 72340172838076673;
+let LUA_SCAN_IDENT: u8 = 2;
+let LUA_SCAN_IDENT_8: u64 = 144680345676153346;
 
 fn lua_scan_build(src: const u8[:], cls: distinct u8[:]) {
     simd for i in src.len {
         let c = src[i];
         var m: u8 = 0;
         if c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12 { m |= 1; }
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 { m |= 2; }
         cls[i] = m;
+    }
+}
+
+fn lua_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        lua_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        lua_scan_build(s, d);
     }
 }
 
@@ -1334,6 +1347,41 @@ inline fn lua_skip_ws(cls: const u8[:], start: u32) -> u32 {
         pos += 8;
     }
     while pos < cls.len && (cls[pos] & LUA_SCAN_WS) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn lua_find_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = lua_scan_u64le(cls, pos) & LUA_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & LUA_SCAN_IDENT) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn lua_skip_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & LUA_SCAN_IDENT) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~lua_scan_u64le(cls, pos)) & LUA_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & LUA_SCAN_IDENT) != 0 {
         pos += 1;
     }
     return pos as! u32;

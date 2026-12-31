@@ -123,6 +123,7 @@ fn c_declare(ctx: CDoc&, off: i32, len: i32) {
 }
 
 %scan ws = ' ' | '\t' | '\n' | '\r' | 11 | 12
+%scan ident = 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' | '$'
 
 %token <Span> IDENT TYPE_NAME
 %token CONSTANT STRING_LIT
@@ -966,8 +967,7 @@ fn lex(l: CLexer&, ctx: CDoc&) -> i32, CSym {
 
         // Identifiers, keywords, and glibc header extensions
         if is_alpha(c) {
-            var end = pos + 1;
-            while end < n && is_alnum(src[end]) { end += 1; }
+            let end = c_skip_ident(cls, pos + 1);
             let w = src[pos..end];
             // GNU C extensions used in preprocessed glibc headers
             if w == "__extension__" {
@@ -1159,7 +1159,7 @@ fn error(l: CLexer&, msg: const u8[:]) {
 fn parse_c(src: const u8[:], doc: CDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    c_scan_build(src, cls);
+    c_scan_build_par(src, cls);
     c_reset(doc);
     var l = CLexer {
         src:     src,

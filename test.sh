@@ -62,6 +62,7 @@ run_contrib() {
 run_example calc     yy
 run_example ast      sql
 run_example features feat
+run_example par_lalr pl   -fixed-stack
 
 run_contrib json     js   json     -pull
 grep -q "0 LL(1) conflicts" out/json.output

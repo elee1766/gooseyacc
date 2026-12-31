@@ -79,6 +79,7 @@ fn check_dir_loc(doc: const GqlDoc&, off: i32) -> bool {
 }
 
 %scan ws = ' ' | '\t' | '\n' | '\r' | ','
+%scan ident = 'a'..'z' | 'A'..'Z' | '0'..'9' | '_'
 
 %token <Off> IDENT STRING INT_VAL FLOAT_VAL
 %token ELLIPSIS
@@ -609,7 +610,16 @@ fn hex_val(c: u8) -> i32 {
     return -1;
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i32 = 0;
     let n = s.len;
     while i < n {
@@ -860,8 +870,7 @@ fn lex(l: GqlLexer&) -> i32, GqlSym {
         return scan_number(l);
     }
     if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' {
-        var end = pos + 1;
-        while end < n && is_ident_cont(src[end]) { end += 1; }
+        let end = gql_skip_ident(cls, pos + 1);
         l.pos = end;
         let w = src[pos..end];
         if w == "query" { return KW_QUERY, GqlSym.Empty; }
@@ -898,7 +907,7 @@ fn parse_graphql(src: const u8[:], doc: GqlDoc&) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    gql_scan_build(src, cls);
+    gql_scan_build_par(src, cls);
     doc.src = src;
     doc.items.clear();
     doc.defs = 0;

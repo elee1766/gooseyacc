@@ -51,6 +51,14 @@ checkfree recursive fn walk_wat(n: const WatNode..&) -> u64 {
         List &l => 4 + (l.count as u64) * 11 + walk_wat_opt(l.first) * 3,
     }
 }
+
+// Data-parallel AST walk over live WAT top-level forms (`par for`, zero-copy shared memory).
+fn par_walk_wat(roots: const (const WatNode..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_wat(roots[i]);
+    }
+}
 %}
 
 %union {
@@ -108,7 +116,16 @@ fn is_idchar(c: u8) -> bool {
         || c == '^' || c == '_' || c == '`' || c == '|' || c == '~';
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i32 = 0;
     let n = s.len;
     while i < n {
@@ -371,7 +388,7 @@ fn parse_wat(src: const u8[:], doc: WatDoc&) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    wt_scan_build(src, cls);
+    wt_scan_build_par(src, cls);
     var l = WatLexer {
         src:         src,
         cls:         cls,
@@ -392,7 +409,7 @@ fn parse_wat_pull(src: const u8[:]) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    wt_scan_build(src, cls);
+    wt_scan_build_par(src, cls);
     var p = WtPull<WatLexer> {
         lex: WatLexer {
             src:         src,
@@ -409,5 +426,35 @@ fn parse_wat_pull(src: const u8[:]) -> bool, u8[>..] {
         return false, if p.lex.err_msg.len > 0 { str(p.lex.err_msg) } else { str(p.err_msg) };
     }
     return true, str("");
+}
+
+// Parallel multi-core WAT batch validator (`par for` + stackless `-pull` + shared SIMD `cls`).
+fn validate_wat_batch_par(src: const u8[:], starts: const u32[:], ends: const u32[:], ok: distinct bool[:]) {
+    assert(starts.len == ends.len && ends.len == ok.len);
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    wt_scan_build_par(src, cls);
+    let cls_ro: const u8[:] = cls;
+    par for i in starts.len {
+        let s = src[starts[i]..ends[i]];
+        let c = cls_ro[starts[i]..ends[i]];
+        if !valid_utf8(s) {
+            ok[i] = false;
+        } else {
+            var p = WtPull<WatLexer> {
+                lex: WatLexer {
+                    src:         s,
+                    cls:         c,
+                    pos:         0,
+                    paren_depth: 0,
+                    annot_depth: 0,
+                    had_err:     false,
+                    err_msg:     "",
+                },
+                ..
+            };
+            ok[i] = wt_skip_script(p) && wt_pull_finish(p) && !p.lex.had_err;
+        }
+    }
 }
 

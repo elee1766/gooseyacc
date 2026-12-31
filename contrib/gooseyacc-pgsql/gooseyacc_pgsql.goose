@@ -2238,7 +2238,7 @@ const pg_error_messages: PgErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let PG_DEBUG = false;
+const PG_DEBUG = false;
 let pg_error_verbose = true;
 
 let PG_FLAG = -32768;
@@ -2322,7 +2322,6 @@ fn pg_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn pg_lex1<L>(lex: L&) -> i32, i32, PgTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -2347,7 +2346,7 @@ inline fn pg_lex1<L>(lex: L&) -> i32, i32, PgTok {
     if tok == 0 {
         tok = pg_tok2[1];
     }
-    if PG_DEBUG {
+    const if PG_DEBUG {
         print("lex ", pg_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -2887,9 +2886,156 @@ fn pg_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 pg_vals[pg_top] = pg_val;
             }
             if pg_rhs_len > 1 {
-                pg_states.pop_n(pg_rhs_len - 1);
-                pg_vals.pop_n(pg_rhs_len - 1);
+                pg_states.pop_n(pg_rhs_len - 1); pg_vals.pop_n(pg_rhs_len - 1);
             }
         }
     }
 }
+let PG_SCAN_WS: u8 = 1;
+let PG_SCAN_WS_8: u64 = 72340172838076673;
+let PG_SCAN_IDENT: u8 = 2;
+let PG_SCAN_IDENT_8: u64 = 144680345676153346;
+let PG_SCAN_SEMI: u8 = 4;
+let PG_SCAN_SEMI_8: u64 = 289360691352306692;
+
+fn pg_scan_build(src: const u8[:], cls: distinct u8[:]) {
+    simd for i in src.len {
+        let c = src[i];
+        var m: u8 = 0;
+        if c == 32 || c == 9 || c == 10 || c == 13 { m |= 1; }
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 36 { m |= 2; }
+        if c == 59 { m |= 4; }
+        cls[i] = m;
+    }
+}
+
+fn pg_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        pg_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        pg_scan_build(s, d);
+    }
+}
+
+inline fn pg_scan_u64le(b: const u8[:], at: i64) -> u64 {
+    let s = b[at..at + 8];
+    s[0]
+        | ((s[1] as u64) << 8)
+        | ((s[2] as u64) << 16)
+        | ((s[3] as u64) << 24)
+        | ((s[4] as u64) << 32)
+        | ((s[5] as u64) << 40)
+        | ((s[6] as u64) << 48)
+        | ((s[7] as u64) << 56)
+}
+
+inline fn pg_find_ws(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = pg_scan_u64le(cls, pos) & PG_SCAN_WS_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_WS) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn pg_skip_ws(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & PG_SCAN_WS) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~pg_scan_u64le(cls, pos)) & PG_SCAN_WS_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_WS) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn pg_find_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = pg_scan_u64le(cls, pos) & PG_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_IDENT) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn pg_skip_ident(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & PG_SCAN_IDENT) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~pg_scan_u64le(cls, pos)) & PG_SCAN_IDENT_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_IDENT) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn pg_find_semi(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = pg_scan_u64le(cls, pos) & PG_SCAN_SEMI_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_SEMI) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn pg_skip_semi(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & PG_SCAN_SEMI) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~pg_scan_u64le(cls, pos)) & PG_SCAN_SEMI_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & PG_SCAN_SEMI) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+

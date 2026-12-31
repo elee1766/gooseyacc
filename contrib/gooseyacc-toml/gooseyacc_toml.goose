@@ -392,6 +392,7 @@ enum LexMode {
 
 struct TomlLexer {
     src:      const u8[:],
+    cls:      const u8[:],
     pos:      i64,
     mode:     LexMode,
     hdr_dbl:  bool,
@@ -400,7 +401,16 @@ struct TomlLexer {
     err_msg:  u8[..128],
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i64 = 0;
     let n = s.len;
     while i < n {
@@ -846,7 +856,7 @@ fn lex(l: TomlLexer&, ctx: TomlDoc&) -> i32, TmSym {
 
     // Skip horizontal whitespace (and newlines/comments inside arrays)
     loop {
-        pos = skip_ws_only(src, pos);
+        pos = tm_skip_hws(l.cls, pos as! u32);
         if pos >= n {
             l.pos = pos;
             return 0, TmSym.Empty;
@@ -949,7 +959,7 @@ fn lex(l: TomlLexer&, ctx: TomlDoc&) -> i32, TmSym {
         }
         if is_bare_char(c) {
             let start = pos;
-            while pos < n && is_bare_char(src[pos]) { pos += 1; }
+            pos = tm_skip_bare(l.cls, pos as! u32);
             l.pos = pos;
             let off, len = pool_add(ctx, src[start..pos]);
             return BARE_KEY, TmSym.Tok { off: off, len: len };
@@ -1147,9 +1157,13 @@ recursive fn emit_toml_json(d: const TomlDoc&, vid: i32, out: u8[>..]&) {
 
 fn parse_toml(src: const u8[:], doc: TomlDoc&, json_out: u8[>..]&, want_json: bool) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    tm_scan_build_par(src, cls);
     doc_init(doc);
     var l = TomlLexer {
         src:     src,
+        cls:     cls,
         pos:     0,
         mode:    LexMode.Key,
         hdr_dbl: false,
@@ -1308,7 +1322,7 @@ const tm_error_messages: TmErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let TM_DEBUG = false;
+const TM_DEBUG = false;
 let tm_error_verbose = true;
 
 let TM_FLAG = -32768;
@@ -1392,7 +1406,6 @@ fn tm_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, TmSym {
     let ch, lval = lex.lex(ctx);
     var tok: i32 = 0;
@@ -1417,7 +1430,7 @@ inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, TmSym {
     if tok == 0 {
         tok = tm_tok2[1];
     }
-    if TM_DEBUG {
+    const if TM_DEBUG {
         print("lex ", tm_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -1627,9 +1640,156 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 tm_vals[tm_top] = tm_val;
             }
             if tm_rhs_len > 1 {
-                tm_states.pop_n(tm_rhs_len - 1);
-                tm_vals.pop_n(tm_rhs_len - 1);
+                tm_states.pop_n(tm_rhs_len - 1); tm_vals.pop_n(tm_rhs_len - 1);
             }
         }
     }
 }
+let TM_SCAN_HWS: u8 = 1;
+let TM_SCAN_HWS_8: u64 = 72340172838076673;
+let TM_SCAN_BARE: u8 = 2;
+let TM_SCAN_BARE_8: u64 = 144680345676153346;
+let TM_SCAN_NL: u8 = 4;
+let TM_SCAN_NL_8: u64 = 289360691352306692;
+
+fn tm_scan_build(src: const u8[:], cls: distinct u8[:]) {
+    simd for i in src.len {
+        let c = src[i];
+        var m: u8 = 0;
+        if c == 32 || c == 9 { m |= 1; }
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45 { m |= 2; }
+        if c == 10 || c == 13 { m |= 4; }
+        cls[i] = m;
+    }
+}
+
+fn tm_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        tm_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        tm_scan_build(s, d);
+    }
+}
+
+inline fn tm_scan_u64le(b: const u8[:], at: i64) -> u64 {
+    let s = b[at..at + 8];
+    s[0]
+        | ((s[1] as u64) << 8)
+        | ((s[2] as u64) << 16)
+        | ((s[3] as u64) << 24)
+        | ((s[4] as u64) << 32)
+        | ((s[5] as u64) << 40)
+        | ((s[6] as u64) << 48)
+        | ((s[7] as u64) << 56)
+}
+
+inline fn tm_find_hws(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = tm_scan_u64le(cls, pos) & TM_SCAN_HWS_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_HWS) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn tm_skip_hws(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & TM_SCAN_HWS) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_HWS_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_HWS) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn tm_find_bare(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = tm_scan_u64le(cls, pos) & TM_SCAN_BARE_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_BARE) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn tm_skip_bare(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & TM_SCAN_BARE) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_BARE_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_BARE) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn tm_find_nl(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = tm_scan_u64le(cls, pos) & TM_SCAN_NL_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_NL) == 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+
+inline fn tm_skip_nl(cls: const u8[:], start: u32) -> u32 {
+    var pos: i64 = start;
+    if pos < cls.len && (cls[pos] & TM_SCAN_NL) == 0 {
+        return pos as! u32;
+    }
+    let lim = cls.len - 8;
+    while pos <= lim {
+        let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_NL_8;
+        if w != 0 {
+            return (pos + (ctz(w) >> 3)) as! u32;
+        }
+        pos += 8;
+    }
+    while pos < cls.len && (cls[pos] & TM_SCAN_NL) != 0 {
+        pos += 1;
+    }
+    return pos as! u32;
+}
+

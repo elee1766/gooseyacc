@@ -105,6 +105,14 @@ checkfree recursive fn walk_json(v: const Json..&) -> u64 {
     }
 }
 
+// Data-parallel AST walk over live JSON roots (`par for`, zero-copy shared memory).
+fn par_walk_json(roots: const (const Json..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_json(roots[i]);
+    }
+}
+
 enum JsSym {
     Empty,
 
@@ -390,7 +398,7 @@ fn error(l: JsonLexer&, msg: const u8[:]) {
 fn parse_json(src: const u8[:], doc: JsonDoc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    js_scan_build(src, cls);
+    js_scan_build_par(src, cls);
     var l = JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = js_parse(l, doc);
     if rc != 0 || l.had_err {
@@ -909,7 +917,7 @@ fn pull_val<T>(src: const u8[:], p: JsPull<JsonLexer>&, out: T&, err: u8[>..]&) 
 fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    js_scan_build(src, cls);
+    js_scan_build_par(src, cls);
     var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
     var derr: u8[>..] = [];
     if !pull_val(src, p, out, derr) {
@@ -924,9 +932,51 @@ fn from_json<T>(src: const u8[:], out: T&) -> bool, u8[>..] {
 fn validate_pull(src: const u8[:]) -> bool {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    js_scan_build(src, cls);
+    js_scan_build_par(src, cls);
     var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
     return js_skip_doc(p) && js_pull_finish(p);
+}
+
+// Parallel multi-core NDJSON validator (`par for` + stackless `-pull` + shared SIMD `cls`).
+// Returns true iff every non-empty line is valid RFC 8259 JSON, plus the count of valid lines.
+fn validate_lines_par(src: const u8[:]) -> bool, i64 {
+    var starts: u32[>..] = [];
+    var ends:   u32[>..] = [];
+    var i: i64 = 0;
+    let n = src.len;
+    while i < n {
+        let s = i;
+        while i < n && src[i] != '\n' { i += 1; }
+        var e = i;
+        if e > s && src[e - 1] == '\r' { e -= 1; }
+        var lo = s;
+        while lo < e && (src[lo] == ' ' || src[lo] == '\t') { lo += 1; }
+        if lo < e {
+            starts.push(lo as! u32);
+            ends.push(e as! u32);
+        }
+        if i < n { i += 1; }
+    }
+    let m = starts.len;
+    if m == 0 { return true, 0; }
+    var cls: u8[>..] = [];
+    cls.resize(n, 0);
+    js_scan_build_par(src, cls);
+    let cls_ro: const u8[:] = cls;
+    let st_ro:  const u32[:] = starts;
+    let en_ro:  const u32[:] = ends;
+    var ok_arr: bool[>..] = [];
+    ok_arr.resize(m, false);
+    par for k in m {
+        let line = src[st_ro[k]..en_ro[k]];
+        let lcls = cls_ro[st_ro[k]..en_ro[k]];
+        var p = JsPull<JsonLexer> { lex: JsonLexer { src: line, cls: lcls, pos: 0, had_err: false, err_msg: "" }, .. };
+        ok_arr[k] = js_skip_doc(p) && js_pull_finish(p) && !p.lex.had_err;
+    }
+    for v in ok_arr {
+        if !v { return false, m; }
+    }
+    return true, m;
 }
 
 // 1-pass zero-DOM typed JSON decoder (returns plain structs by value, serde style).
@@ -934,7 +984,7 @@ fn from_json<T>(src: const u8[:]) -> T, bool, u8[>..] {
     var out = default_or_zero<T>();
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    js_scan_build(src, cls);
+    js_scan_build_par(src, cls);
     var p = JsPull<JsonLexer> { lex: JsonLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" }, .. };
     var derr: u8[>..] = [];
     if !pull_val(src, p, out, derr) {
@@ -1045,7 +1095,7 @@ const js_error_messages: JsErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let JS_DEBUG = false;
+const JS_DEBUG = false;
 let js_error_verbose = true;
 
 let JS_FLAG = -32768;
@@ -1129,7 +1179,6 @@ fn js_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn js_lex1<L>(lex: L&) -> i32, i32, JsTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -1154,7 +1203,7 @@ inline fn js_lex1<L>(lex: L&) -> i32, i32, JsTok {
     if tok == 0 {
         tok = js_tok2[1];
     }
-    if JS_DEBUG {
+    const if JS_DEBUG {
         print("lex ", js_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -1342,8 +1391,7 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 js_vals[js_top] = js_val;
             }
             if js_rhs_len > 1 {
-                js_states.pop_n(js_rhs_len - 1);
-                js_vals.pop_n(js_rhs_len - 1);
+                js_states.pop_n(js_rhs_len - 1); js_vals.pop_n(js_rhs_len - 1);
             }
         }
     }
@@ -1360,6 +1408,19 @@ fn js_scan_build(src: const u8[:], cls: distinct u8[:]) {
         if c == 32 || c == 9 || c == 10 || c == 13 { m |= 1; }
         if c == 34 || c == 92 || c <= 31 { m |= 2; }
         cls[i] = m;
+    }
+}
+
+fn js_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        js_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        js_scan_build(s, d);
     }
 }
 

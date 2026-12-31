@@ -206,6 +206,10 @@ checkfree fn simd_count_semis(buf: const u8[:]) -> i64 {
 
 %init { if false { pg_vals.push(PgSym.Node { r: ctx.nodes.push(Expr.NullLit) }); } }
 
+%scan ws = ' ' | '\t' | '\n' | '\r'
+%scan ident = 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' | '$'
+%scan semi = ';'
+
 %token <Num> ICONST PARAM
 %token <Span> IDENT SCONST FCONST
 

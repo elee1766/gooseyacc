@@ -131,14 +131,15 @@ fn union_into(bs: BitSets&, dst: i32, src: i32) -> bool {
 // --- CLI configuration and output buffers -----------------------------------
 
 root struct Config {
-    out_path:  u8[>..] = [],
-    v_path:    u8[>..] = [],
-    prefix:    u8[>..] = [],
-    infile:    u8[>..] = [],
-    cmdline:   u8[>..] = [],
-    no_lines:  bool    = false,
-    has_v:     bool    = true,
-    emit_pull: bool    = false,
+    out_path:    u8[>..] = [],
+    v_path:      u8[>..] = [],
+    prefix:      u8[>..] = [],
+    infile:      u8[>..] = [],
+    cmdline:     u8[>..] = [],
+    no_lines:    bool    = false,
+    has_v:       bool    = true,
+    emit_pull:   bool    = false,
+    fixed_stack: bool    = false,
 }
 
 fn emit_prefix(cfg: Config&, dst: u8[>..]&) {

@@ -6,7 +6,8 @@ A `goyacc`-style LALR(1) parser generator written in [Goose](https://aardappel.g
 
 - **Standard Yacc grammar syntax**: `%token`, `%type`, `%left` / `%right` / `%nonassoc`, `%prec`, `%start`, `%union`, `%error` custom error messages, `%scan` SIMD byte-class scanners, `%lex_ctx` context-threaded lexer feedback (zero globals for C typedefs / TOML string pools), mid-rule actions, and error recovery (`error` token).
 - **1-pass LL(1) pull cursor backend (`-pull`)**: automatically detects left-recursive list nonterminals (`list: item | list sep item`) and delimited container rules (`'{' members '}'`, `'[' elements ']'`, `'(' list_items ')'`), checks LL(1) `FIRST`-set disjointness, and emits zero-DOM `<p>_each_<list>` iterators and `<p>_skip_<nt>` subtree skippers alongside the LALR(1) driver — pairing directly with Goose `const for` typed struct decoding.
-- **SIMD byte-class scanner generator (`%scan`)**: emits a multi-versioned `simd for` classifier (`<p>_scan_build`, AVX2/AVX-512 auto-dispatched) plus check-free 8-byte SWAR + `ctz` `<p>_find_<class>` and `<p>_skip_<class>` helpers.
+- **SIMD + parallel byte-class scanner generator (`%scan`)**: emits a multi-versioned `simd for` classifier (`<p>_scan_build`, AVX2/AVX-512 auto-dispatched), a multi-core chunked `<p>_scan_build_par` (`par for` × `simd for`), and check-free 8-byte SWAR + `ctz` `<p>_find_<class>` / `<p>_skip_<class>` helpers.
+- **Stackless fixed-stack LALR mode (`-fixed-stack`)**: switches the LR stacks to inline `[..128]` buffers and `[..128]` error formatting so generated `<p>_parse` drivers are 100% stackless and run directly inside Goose `par for` loops without `thread_fn` boilerplate.
 - **Typed Goose `enum` semantic values**: `%union` maps directly to a Goose `enum <Prefix>Sym` with automatic `Empty` variant and `inline fn <prefix>_as_<Variant>` payload accessors.
 - **Native Goose memory-model support**:
   - Power-of-2 padded `const` `.rodata` LR tables (`pact`, `act`, `chk`, `def`, `pgo`, `r1`, `r2`, `exca`) indexed with `% CAP` so Goose's bounds-check elimination (BCE) proves the entire LR driver check-free.
@@ -25,7 +26,7 @@ Requires Goose (`v2026.6+`; `contrib/gooseyacc-pgsql/`'s `par for` / `simd for` 
 
 ```sh
 goose build -o gooseyacc gooseyacc.goose
-./gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] input.y
+./gooseyacc [-o output.goose] [-p prefix] [-v y.output] [-l] [-pull] [-fixed-stack] input.y
 ```
 
 Run the test suite (checks formatting, regenerates all 9 contrib Goose packages, verifies 0 conflicts, runs every package's `cli.goose` smoke tests, and verifies all 9 packages import together):
@@ -40,6 +41,7 @@ chmod +x test.sh
 - [`examples/calc.y`](examples/calc.y) — expression calculator with precedence and expected-token error messages.
 - [`examples/ast.y`](examples/ast.y) — variable-mode AST arena (`Expr..[>..]`).
 - [`examples/features.y`](examples/features.y) — mid-rule actions, `%nonassoc`, custom `%error`, and error recovery.
+- [`examples/par_lalr.y`](examples/par_lalr.y) — `-fixed-stack` + `%scan` running full LALR(1) parsing directly inside `par for`.
 
 ## Contrib Goose Packages & Compliance Suites
 

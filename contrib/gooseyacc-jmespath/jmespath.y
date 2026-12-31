@@ -74,6 +74,14 @@ checkfree recursive fn walk_jmespath(n: const JmNode..&) -> u64 {
         Hash &x      => 15 + (x.count as u64) * 13 + walk_jm_opt(x.first) * 3,
     }
 }
+
+// Data-parallel AST walk over live JMESPath roots (`par for`, zero-copy shared memory).
+fn par_walk_jmespath(roots: const (const JmNode..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_jmespath(roots[i]);
+    }
+}
 %}
 
 %union {
@@ -469,7 +477,7 @@ fn error(l: JmLexer&, msg: const u8[:]) {
 fn parse_jmespath(src: const u8[:], ast: JmAst&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    jm_scan_build(src, cls);
+    jm_scan_build_par(src, cls);
     var l = JmLexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = jm_parse(l, ast);
     if rc != 0 || l.had_err {

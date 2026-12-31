@@ -61,6 +61,21 @@ fn emit_scan_module(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     outs.out.append("        cls[i] = m;\n");
     outs.out.append("    }\n}\n\n");
 
+    // Multi-core + SIMD classifier (`par for` over chunks × `simd for` per chunk)
+    outs.out.append("fn ");
+    cfg.emit_prefix(outs.out);
+    outs.out.append("_scan_build_par(src: const u8[:], cls: distinct u8[:]) {\n");
+    outs.out.append("    if src.len < 65536 {\n        ");
+    cfg.emit_prefix(outs.out);
+    outs.out.append("_scan_build(src, cls);\n        return;\n    }\n");
+    outs.out.append("    const NCHUNKS: i64 = 64;\n");
+    outs.out.append("    par for c in NCHUNKS {\n");
+    outs.out.append("        let s = src.chunk(c, NCHUNKS);\n");
+    outs.out.append("        let d = cls.chunk(c, NCHUNKS);\n        ");
+    cfg.emit_prefix(outs.out);
+    outs.out.append("_scan_build(s, d);\n");
+    outs.out.append("    }\n}\n\n");
+
     // Unaligned 8-byte load helper (1 slice check, 0 per-byte checks -> single 64-bit load under -O2)
     outs.out.append("inline fn ");
     cfg.emit_prefix(outs.out);

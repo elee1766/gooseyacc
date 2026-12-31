@@ -309,6 +309,10 @@ fn open_array_table_header(d: TomlDoc&, off: i32, cnt: i32) {
 
 %lex_ctx
 
+%scan hws = ' ' | '\t'
+%scan bare = 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' | '-'
+%scan nl = '\n' | '\r'
+
 %union {
     Tok { off: i32, len: i32 },
     Path { off: i32, cnt: i32 },
@@ -455,6 +459,7 @@ enum LexMode {
 
 struct TomlLexer {
     src:      const u8[:],
+    cls:      const u8[:],
     pos:      i64,
     mode:     LexMode,
     hdr_dbl:  bool,
@@ -463,7 +468,16 @@ struct TomlLexer {
     err_msg:  u8[..128],
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i64 = 0;
     let n = s.len;
     while i < n {
@@ -909,7 +923,7 @@ fn lex(l: TomlLexer&, ctx: TomlDoc&) -> i32, TmSym {
 
     // Skip horizontal whitespace (and newlines/comments inside arrays)
     loop {
-        pos = skip_ws_only(src, pos);
+        pos = tm_skip_hws(l.cls, pos as! u32);
         if pos >= n {
             l.pos = pos;
             return 0, TmSym.Empty;
@@ -1012,7 +1026,7 @@ fn lex(l: TomlLexer&, ctx: TomlDoc&) -> i32, TmSym {
         }
         if is_bare_char(c) {
             let start = pos;
-            while pos < n && is_bare_char(src[pos]) { pos += 1; }
+            pos = tm_skip_bare(l.cls, pos as! u32);
             l.pos = pos;
             let off, len = pool_add(ctx, src[start..pos]);
             return BARE_KEY, TmSym.Tok { off: off, len: len };
@@ -1210,9 +1224,13 @@ recursive fn emit_toml_json(d: const TomlDoc&, vid: i32, out: u8[>..]&) {
 
 fn parse_toml(src: const u8[:], doc: TomlDoc&, json_out: u8[>..]&, want_json: bool) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    tm_scan_build_par(src, cls);
     doc_init(doc);
     var l = TomlLexer {
         src:     src,
+        cls:     cls,
         pos:     0,
         mode:    LexMode.Key,
         hdr_dbl: false,

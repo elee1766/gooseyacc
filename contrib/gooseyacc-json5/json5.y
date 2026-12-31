@@ -81,6 +81,14 @@ checkfree recursive fn walk_json5(v: const J5Node..&) -> u64 {
         },
     }
 }
+
+// Data-parallel AST walk over live JSON5 roots (`par for`, zero-copy shared memory).
+fn par_walk_json5(roots: const (const J5Node..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_json5(roots[i]);
+    }
+}
 %}
 
 %union {
@@ -427,7 +435,7 @@ fn error(l: J5Lexer&, msg: const u8[:]) {
 fn parse_json5(src: const u8[:], doc: J5Doc&) -> bool, u8[>..] {
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    j5_scan_build(src, cls);
+    j5_scan_build_par(src, cls);
     var l = J5Lexer { src: src, cls: cls, pos: 0, had_err: false, err_msg: "" };
     let rc = j5_parse(l, doc);
     if rc != 0 || l.had_err {

@@ -53,6 +53,14 @@ checkfree recursive fn walk_wat(n: const WatNode..&) -> u64 {
     }
 }
 
+// Data-parallel AST walk over live WAT top-level forms (`par for`, zero-copy shared memory).
+fn par_walk_wat(roots: const (const WatNode..&)[:], out: distinct u64[:]) {
+    assert(out.len == roots.len);
+    par for i in roots.len {
+        out[i] = walk_wat(roots[i]);
+    }
+}
+
 enum WtSym {
     Empty,
 
@@ -120,7 +128,16 @@ fn is_idchar(c: u8) -> bool {
         || c == '^' || c == '_' || c == '`' || c == '|' || c == '~';
 }
 
+checkfree fn is_ascii_simd(s: const u8[:]) -> bool {
+    var non_ascii: i64 = 0;
+    simd for i in s.len {
+        if s[i] >= 0x80 { non_ascii += 1; }
+    }
+    return non_ascii == 0;
+}
+
 fn valid_utf8(s: const u8[:]) -> bool {
+    if is_ascii_simd(s) { return true; }
     var i: i32 = 0;
     let n = s.len;
     while i < n {
@@ -383,7 +400,7 @@ fn parse_wat(src: const u8[:], doc: WatDoc&) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    wt_scan_build(src, cls);
+    wt_scan_build_par(src, cls);
     var l = WatLexer {
         src:         src,
         cls:         cls,
@@ -404,7 +421,7 @@ fn parse_wat_pull(src: const u8[:]) -> bool, u8[>..] {
     guard valid_utf8(src) else { return false, str("invalid UTF-8"); }
     var cls: u8[>..] = [];
     cls.resize(src.len, 0);
-    wt_scan_build(src, cls);
+    wt_scan_build_par(src, cls);
     var p = WtPull<WatLexer> {
         lex: WatLexer {
             src:         src,
@@ -421,6 +438,36 @@ fn parse_wat_pull(src: const u8[:]) -> bool, u8[>..] {
         return false, if p.lex.err_msg.len > 0 { str(p.lex.err_msg) } else { str(p.err_msg) };
     }
     return true, str("");
+}
+
+// Parallel multi-core WAT batch validator (`par for` + stackless `-pull` + shared SIMD `cls`).
+fn validate_wat_batch_par(src: const u8[:], starts: const u32[:], ends: const u32[:], ok: distinct bool[:]) {
+    assert(starts.len == ends.len && ends.len == ok.len);
+    var cls: u8[>..] = [];
+    cls.resize(src.len, 0);
+    wt_scan_build_par(src, cls);
+    let cls_ro: const u8[:] = cls;
+    par for i in starts.len {
+        let s = src[starts[i]..ends[i]];
+        let c = cls_ro[starts[i]..ends[i]];
+        if !valid_utf8(s) {
+            ok[i] = false;
+        } else {
+            var p = WtPull<WatLexer> {
+                lex: WatLexer {
+                    src:         s,
+                    cls:         c,
+                    pos:         0,
+                    paren_depth: 0,
+                    annot_depth: 0,
+                    had_err:     false,
+                    err_msg:     "",
+                },
+                ..
+            };
+            ok[i] = wt_skip_script(p) && wt_pull_finish(p) && !p.lex.had_err;
+        }
+    }
 }
 
 
@@ -505,7 +552,7 @@ const wt_error_messages: WtErrorMessage[0] = [
 
 // parser for gooseyacc output
 
-let WT_DEBUG = false;
+const WT_DEBUG = false;
 let wt_error_verbose = true;
 
 let WT_FLAG = -32768;
@@ -589,7 +636,6 @@ fn wt_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-
 inline fn wt_lex1<L>(lex: L&) -> i32, i32, WtTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
@@ -614,7 +660,7 @@ inline fn wt_lex1<L>(lex: L&) -> i32, i32, WtTok {
     if tok == 0 {
         tok = wt_tok2[1];
     }
-    if WT_DEBUG {
+    const if WT_DEBUG {
         print("lex ", wt_tokname(tok), "(", ch, ")");
     }
     return ch, tok, lval;
@@ -774,8 +820,7 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 wt_vals[wt_top] = wt_val;
             }
             if wt_rhs_len > 1 {
-                wt_states.pop_n(wt_rhs_len - 1);
-                wt_vals.pop_n(wt_rhs_len - 1);
+                wt_states.pop_n(wt_rhs_len - 1); wt_vals.pop_n(wt_rhs_len - 1);
             }
         }
     }
@@ -789,6 +834,19 @@ fn wt_scan_build(src: const u8[:], cls: distinct u8[:]) {
         var m: u8 = 0;
         if c == 32 || c == 9 || c == 10 || c == 13 { m |= 1; }
         cls[i] = m;
+    }
+}
+
+fn wt_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
+    if src.len < 65536 {
+        wt_scan_build(src, cls);
+        return;
+    }
+    const NCHUNKS: i64 = 64;
+    par for c in NCHUNKS {
+        let s = src.chunk(c, NCHUNKS);
+        let d = cls.chunk(c, NCHUNKS);
+        wt_scan_build(s, d);
     }
 }
 
