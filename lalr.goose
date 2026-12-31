@@ -57,6 +57,15 @@ root struct Automaton {
     pgo:        i32[>..] = [],
     exca:       i32[>..] = [],
 
+    // Row-deduplicated direct action & goto tables (when compact)
+    dact_row:   i32[>..] = [],
+    dact:       i32[>..] = [],
+    dact_hash:  u64[>..] = [],
+    dgoto_row:  u32[>..] = [],
+    dgoto:      u32[>..] = [],
+    dgoto_hash: u64[>..] = [],
+    use_direct: bool     = false,
+
     // Snapshot for %error state simulation (only populated when %error rules exist)
     st_actions: i32[>..] = [],
     st_stride:  i32      = 0,
@@ -633,6 +642,7 @@ fn encode_state_actions(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&
 
     let o_off = a.opt_data.len as! i32;
     var exc_count: i32 = 0;
+    var exc_off:   i32 = 0;
     for p: i32 in 0..ntok + 1 {
         var act = row[p];
         if act == 0 { continue; }
@@ -649,8 +659,7 @@ fn encode_state_actions(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&
             continue;
         }
         if exc_count == 0 {
-            a.exca.push(-1);
-            a.exca.push(state_id);
+            exc_off = a.exca.len as! i32;
         }
         exc_count += 1;
         a.exca.push(p);
@@ -658,17 +667,103 @@ fn encode_state_actions(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&
         a.exc_entries += 1;
     }
     if exc_count != 0 {
-        a.defact[state_id] = -2;
+        a.defact[state_id] = -(exc_off + 2);
         a.exca.push(-2);
         a.exca.push(default_red);
     }
     a.opt_off[state_id] = o_off;
     a.opt_len[state_id] = (a.opt_data.len as! i32) - o_off;
+
+    // Also populate row-deduplicated direct action & goto tables while compact
+    if a.use_direct {
+        let act_w = ntok + 1;
+        let goto_w = g.nnonter() + 1;
+        // 1. Action row: pure LR(0) default-reduce states need no row in dact
+        if a.opt_len[state_id] == 0 && exc_count == 0 && default_red > 0 {
+            a.dact_row[state_id] = -default_red;
+        } else {
+            var drow: i32[>..] = [];
+            drow.resize(act_w, 0);
+            var h: u64 = 14695981039346656037;
+            for p: i32 in 0..act_w {
+                let act = row[p];
+                var v: i32 = 0;
+                if act == 0 {
+                    v = -default_red;
+                } else if act < 0 {
+                    v = act;
+                } else if act == ACCEPTCODE {
+                    v = 32767;
+                } else if act == ERRCODE {
+                    v = 0;
+                } else {
+                    v = act + 1;
+                }
+                drow[p] = v;
+                h = (h ^ (v as! u64)) * 1099511628211;
+            }
+            var found: i32 = -1;
+            let nrows = a.dact_hash.len;
+            for r in 0..nrows {
+                if a.dact_hash[r] != h { continue; }
+                let off = (r as! i32) * act_w;
+                var eq = true;
+                for p in 0..act_w {
+                    if a.dact[off + p] != drow[p] { eq = false; break; }
+                }
+                if eq { found = off; break; }
+            }
+            if found >= 0 {
+                a.dact_row[state_id] = found;
+            } else {
+                let off = a.dact.len as! i32;
+                a.dact_row[state_id] = off;
+                a.dact_hash.push(h);
+                for p in 0..act_w { a.dact.push(drow[p]); }
+            }
+        }
+        // 2. Goto row: deduplicate outgoing nonterminal gotos per state
+        var grow: u32[>..] = [];
+        grow.resize(goto_w, 0);
+        var gh: u64 = 14695981039346656037;
+        for nt: i32 in 1..goto_w {
+            let dst = row[ntok + nt] as! u32;
+            grow[nt] = dst;
+            gh = (gh ^ dst) * 1099511628211;
+        }
+        var gfound: i32 = -1;
+        let gnrows = a.dgoto_hash.len;
+        for r in 0..gnrows {
+            if a.dgoto_hash[r] != gh { continue; }
+            let off = (r as! i32) * goto_w;
+            var eq = true;
+            for nt in 0..goto_w {
+                if a.dgoto[off + nt] != grow[nt] { eq = false; break; }
+            }
+            if eq { gfound = off; break; }
+        }
+        if gfound >= 0 {
+            a.dgoto_row[state_id] = gfound as! u32;
+        } else {
+            let off = a.dgoto.len as! u32;
+            a.dgoto_row[state_id] = off;
+            a.dgoto_hash.push(gh);
+            for nt in 0..goto_w { a.dgoto.push(grow[nt]); }
+        }
+        if a.dact.len + a.dgoto.len > 131072 {
+            a.use_direct = false;
+        }
+    }
 }
 
 fn build_action_tables(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     a.opt_off.resize(a.nstate, 0);
     a.opt_len.resize(a.nstate, 0);
+    a.use_direct = a.nstate < 32766;
+    if a.use_direct {
+        a.dact_row.resize(a.nstate, 0);
+        a.dgoto_row.resize(a.nstate, 0);
+    }
     let stride = g.ntokens() + g.nnonter() + 1;
     if g.err_decls.len > 0 {
         a.st_stride = stride;

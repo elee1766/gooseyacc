@@ -79,7 +79,7 @@ fn emit_scan_module(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     // Unaligned 8-byte load helper (1 slice check, 0 per-byte checks -> single 64-bit load under -O2)
     outs.out.append("inline fn ");
     cfg.emit_prefix(outs.out);
-    outs.out.append("_scan_u64le(b: const u8[:], at: i64) -> u64 {\n");
+    outs.out.append("_scan_u64le(b: const u8[:], at: u32) -> u64 {\n");
     outs.out.append("    let s = b[at..at + 8];\n");
     outs.out.append("    s[0]\n");
     outs.out.append("        | ((s[1] as u64) << 8)\n");
@@ -99,9 +99,9 @@ fn emit_scan_module(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
         outs.out.append("inline fn ");
         cfg.emit_prefix(outs.out);
         format(outs.out, "_find_", cname, "(cls: const u8[:], start: u32) -> u32 {\n");
-        outs.out.append("    var pos: i64 = start;\n");
-        outs.out.append("    let lim = cls.len - 8;\n");
-        outs.out.append("    while pos <= lim {\n");
+        outs.out.append("    var pos: u32 = start;\n");
+        outs.out.append("    let clen: u32 = cls.len as! u32;\n");
+        outs.out.append("    while pos + 8 <= clen {\n");
         outs.out.append("        let w = ");
         cfg.emit_prefix(outs.out);
         outs.out.append("_scan_u64le(cls, pos) & ");
@@ -110,33 +110,33 @@ fn emit_scan_module(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
         emit_upper_name(outs.out, cname);
         outs.out.append("_8;\n");
         outs.out.append("        if w != 0 {\n");
-        outs.out.append("            return (pos + (ctz(w) >> 3)) as! u32;\n");
+        outs.out.append("            return pos + ((ctz(w) >> 3) as! u32);\n");
         outs.out.append("        }\n");
         outs.out.append("        pos += 8;\n");
         outs.out.append("    }\n");
-        outs.out.append("    while pos < cls.len && (cls[pos] & ");
+        outs.out.append("    while pos < clen && (cls[pos] & ");
         cfg.emit_upper_prefix(outs.out);
         outs.out.append("_SCAN_");
         emit_upper_name(outs.out, cname);
         outs.out.append(") == 0 {\n");
         outs.out.append("        pos += 1;\n");
         outs.out.append("    }\n");
-        outs.out.append("    return pos as! u32;\n}\n\n");
+        outs.out.append("    return pos;\n}\n\n");
 
         // skip_<name>: advance while bytes match <name> (fast-paths immediate mismatch)
         outs.out.append("inline fn ");
         cfg.emit_prefix(outs.out);
         format(outs.out, "_skip_", cname, "(cls: const u8[:], start: u32) -> u32 {\n");
-        outs.out.append("    var pos: i64 = start;\n");
-        outs.out.append("    if pos < cls.len && (cls[pos] & ");
+        outs.out.append("    var pos: u32 = start;\n");
+        outs.out.append("    let clen: u32 = cls.len as! u32;\n");
+        outs.out.append("    if pos < clen && (cls[pos] & ");
         cfg.emit_upper_prefix(outs.out);
         outs.out.append("_SCAN_");
         emit_upper_name(outs.out, cname);
         outs.out.append(") == 0 {\n");
-        outs.out.append("        return pos as! u32;\n");
+        outs.out.append("        return pos;\n");
         outs.out.append("    }\n");
-        outs.out.append("    let lim = cls.len - 8;\n");
-        outs.out.append("    while pos <= lim {\n");
+        outs.out.append("    while pos + 8 <= clen {\n");
         outs.out.append("        let w = (~");
         cfg.emit_prefix(outs.out);
         outs.out.append("_scan_u64le(cls, pos)) & ");
@@ -145,17 +145,17 @@ fn emit_scan_module(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
         emit_upper_name(outs.out, cname);
         outs.out.append("_8;\n");
         outs.out.append("        if w != 0 {\n");
-        outs.out.append("            return (pos + (ctz(w) >> 3)) as! u32;\n");
+        outs.out.append("            return pos + ((ctz(w) >> 3) as! u32);\n");
         outs.out.append("        }\n");
         outs.out.append("        pos += 8;\n");
         outs.out.append("    }\n");
-        outs.out.append("    while pos < cls.len && (cls[pos] & ");
+        outs.out.append("    while pos < clen && (cls[pos] & ");
         cfg.emit_upper_prefix(outs.out);
         outs.out.append("_SCAN_");
         emit_upper_name(outs.out, cname);
         outs.out.append(") != 0 {\n");
         outs.out.append("        pos += 1;\n");
         outs.out.append("    }\n");
-        outs.out.append("    return pos as! u32;\n}\n\n");
+        outs.out.append("    return pos;\n}\n\n");
     }
 }

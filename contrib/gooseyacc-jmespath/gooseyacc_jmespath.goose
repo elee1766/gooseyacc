@@ -97,28 +97,28 @@ enum JmSym {
 inline fn jm_as_Span(s: JmSym) -> JmSym.Span {
     match s {
         Span v => v,
-        _ => abort("jm: expected JmSym.Span"),
+        _ => abort("jm"),
     }
 }
 
 inline fn jm_as_Num(s: JmSym) -> JmSym.Num {
     match s {
         Num v => v,
-        _ => abort("jm: expected JmSym.Num"),
+        _ => abort("jm"),
     }
 }
 
 inline fn jm_as_Node(s: JmSym) -> JmSym.Node {
     match s {
         Node v => v,
-        _ => abort("jm: expected JmSym.Node"),
+        _ => abort("jm"),
     }
 }
 
 inline fn jm_as_List(s: JmSym) -> JmSym.List {
     match s {
         List v => v,
-        _ => abort("jm: expected JmSym.List"),
+        _ => abort("jm"),
     }
 }
 
@@ -450,123 +450,339 @@ fn parse_jmespath(src: const u8[:], ast: JmAst&) -> bool, u8[>..] {
     return true, str("");
 }
 
-
-const jm_exca: i8[8] = [
-    -1, 1,
-    1, -1,
-    -2, 0,
-    0, 0,
-];
-let JM_EXCA_CAP = 8;
-
 let JM_PRIVATE = 57344;
 
-let JM_LAST = 208;
-
-const jm_pact: i16[128] = [
-    115, -32768, 172, 154, 115, -32768, -32768, -32768, -32768, -32768,
-    -32768, 76, 115, 102, 88, -32768, 115, -32768, 115, 115,
-    115, 115, 115, 115, 115, 115, 115, 43, -32768, 35,
-    -32768, 115, -32768, 29, 64, 10, 16, -32768, -15, 58,
-    25, 172, 37, 142, 181, 114, 188, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, 61, 102, 115, 0,
-    21, -18, 133, 48, -21, -32768, 172, 115, -32768, -32768,
-    102, 115, -32768, 115, -32768, 32, -32768, 14, 97, -32768,
-    29, -19, -22, -32768, -32768, -32768, -32768, -32768, 29, 172,
-    1, 172, 172, -12, 96, 95, -32768, 45, -32768, -32768,
-    -32768, 115, 93, -32768, -32768, -32768, 172, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
+const jm_act_row: i16[128] = [
+    0, 33, 66, 99, 0, -13, -16, -17, -18, -19,
+    -20, 132, 0, 165, 198, -27, 0, -52, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 231, -15, 264,
+    -37, 0, -3, 297, 330, 363, 396, -51, 429, 462,
+    495, 528, 561, 594, 627, 660, 693, -7, -8, -9,
+    -10, -11, -12, -14, -29, -30, 726, 165, 0, 759,
+    792, 825, 858, 891, 924, -59, 957, 0, -22, -23,
+    165, 0, -24, 0, -25, 990, -26, 1023, 1056, -28,
+    297, 1089, 1122, -34, -35, -36, -38, -21, 1155, 1188,
+    1221, 1254, 1287, 1320, 1353, 1386, -47, 1419, -32, -33,
+    -60, 0, 1452, -48, -49, -31, 1485, -50, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const jm_act: i8[256] = [
-    66, 2, 65, 63, 38, 32, 35, 99, 98, 73,
-    88, 85, 70, 34, 72, 41, 73, 43, 102, 44,
-    45, 46, 47, 48, 49, 50, 51, 52, 6, 83,
-    75, 101, 62, 11, 17, 7, 8, 69, 15, 16,
-    93, 70, 36, 59, 95, 77, 71, 56, 17, 4,
-    84, 9, 10, 12, 76, 13, 54, 14, 60, 41,
-    40, 67, 94, 82, 81, 42, 55, 78, 89, 57,
-    105, 58, 91, 87, 92, 19, 20, 21, 22, 24,
-    26, 18, 23, 25, 97, 80, 36, 74, 75, 68,
-    61, 100, 11, 17, 7, 8, 39, 15, 16, 90,
-    33, 107, 106, 104, 103, 96, 37, 17, 4, 64,
-    9, 10, 12, 28, 13, 53, 14, 3, 42, 11,
-    17, 7, 8, 5, 15, 16, 20, 21, 22, 24,
-    26, 1, 23, 25, 0, 4, 0, 9, 10, 12,
-    0, 13, 0, 14, 19, 20, 21, 22, 24, 26,
-    18, 23, 25, 19, 20, 21, 22, 24, 26, 18,
-    23, 25, 86, 30, 31, 0, 0, 0, 0, 0,
-    0, 79, 0, 0, 0, 27, 0, 0, 0, 0,
-    0, 0, 29, 19, 20, 21, 22, 24, 26, 18,
-    23, 25, 19, 20, 21, 22, 24, 26, 0, 23,
-    25, 21, 22, 24, 26, 0, 23, 25, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0,
+const jm_dact: i16[2048] = [
+    0, 0, 0, 0, 12, 18, 8, 9, 0, 16, 17, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 10, 11,
+    13, 0, 14, 0, 15, 0, 0, 0, 0, 0, 32767, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, 20, 21, 22, 23, 25, 27, 19,
+    24, 26, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -2, -2, -2, -2, -2, -2, -2, -2, -2,
+    31, 32, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2,
+    28, -2, -2, -2, -2, -2, -2, 30, -2, -2, -2, -2,
+    -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51,
+    -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51,
+    34, -51, -51, -51, -51, -51, -51, -51, -51, 0, 0, 0,
+    0, 38, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 18,
+    8, 9, 40, 16, 17, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 5, 0, 10, 11, 13, 0, 14, 0, 15, 0,
+    43, 0, 0, 0, 0, 0, 0, 57, 18, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 56, 0, 0, 58, 0, 59, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61,
+    0, 0, 0, 0, 0, 0, 43, 0, 0, -57, -57, -57,
+    -57, 12, 18, 8, 9, -57, 16, 17, -57, -57, -57, -57,
+    -57, -57, -57, -57, -57, 5, -57, 10, 11, 13, -57, 14,
+    -57, 15, -57, -57, -57, 68, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 20, 21, 22, 23, 25, 27, 19,
+    24, 26, 0, 0, 0, 0, 0, 69, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 71, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 72, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 73, 0, 74, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 75,
+    76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 77, 0, 0, 0,
+    -53, -53, -53, -53, -53, -53, -53, -53, -53, -53, -53, 20,
+    21, 22, 23, 25, 27, 19, 24, 26, -53, -53, -53, -53,
+    -53, -53, -53, -53, -53, -53, -53, -53, -53, -39, -39, -39,
+    -39, -39, -39, -39, -39, 78, -39, -39, -39, -39, -39, -39,
+    -39, -39, -39, -39, -39, -39, -39, -39, -39, -39, -39, -39,
+    -39, -39, -39, 79, -39, -39, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 20, 21, 22, 23, 25, 27, 19,
+    24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80,
+    0, 0, 0, -4, -4, -4, -4, -4, -4, -4, -4, -4,
+    -4, -4, 20, 21, 22, 23, 25, 27, -4, 24, 26, -4,
+    -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4,
+    -5, -5, -5, -5, -5, -5, -5, -5, -5, -5, -5, -5,
+    21, 22, 23, 25, 27, -5, 24, 26, -5, -5, -5, -5,
+    -5, -5, -5, -5, -5, -5, -5, -5, -5, -6, -6, -6,
+    -6, -6, -6, -6, -6, -6, -6, -6, -6, -6, 22, 23,
+    25, 27, -6, 24, 26, -6, -6, -6, -6, -6, -6, -6,
+    -6, -6, -6, -6, -6, -6, -51, -51, -51, -51, -51, -51,
+    -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51,
+    -51, -51, -51, -51, -51, -51, 81, -51, -51, -51, -51, -51,
+    -51, -51, -51, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 84, 76, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 85, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 86, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 20, 21, 22, 23, 25, 27, 19,
+    24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 87,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 88, 0, 0, 0, 0, 0, 0, 0,
+    -58, -58, -58, -58, -58, -58, -58, -58, -58, -58, -58, -58,
+    -58, -58, -58, -58, -58, -58, -58, -58, -58, -58, -58, -58,
+    -58, -58, -58, -58, -58, -58, -58, 89, -58, -61, -61, -61,
+    -61, -61, -61, -61, -61, -61, -61, -61, 20, 21, 22, 23,
+    25, 27, 19, 24, 26, -61, -61, -61, -61, -61, -61, -61,
+    -61, -61, -61, -61, -61, -61, -40, -40, -40, -40, -40, -40,
+    -40, -40, 94, -40, -40, -40, -40, -40, -40, -40, -40, -40,
+    -40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40,
+    95, -40, -40, -41, -41, -41, -41, -41, -41, -41, -41, -41,
+    -41, -41, -41, -41, -41, -41, -41, -41, -41, -41, -41, -41,
+    -41, -41, -41, -41, -41, -41, -41, -41, -41, 96, -41, -41,
+    -43, -43, -43, -43, -43, -43, -43, -43, 97, -43, -43, -43,
+    -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43,
+    -43, -43, -43, -43, -43, -43, -43, -43, -43, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    99, 0, 0, 0, 71, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100,
+    0, 74, 0, 0, 0, 0, 0, 12, 18, 8, 9, 0,
+    16, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5,
+    0, 10, 11, 13, 0, 14, 0, 15, 0, 0, 0, 68,
+    -62, -62, -62, -62, -62, -62, -62, -62, -62, -62, -62, 20,
+    21, 22, 23, 25, 27, 19, 24, 26, -62, -62, -62, -62,
+    -62, -62, -62, -62, -62, -62, -62, -62, -62, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 102, 0, 0, -55, -55, -55, -55, -55, -55,
+    -55, -55, -55, -55, -55, 20, 21, 22, 23, 25, 27, 19,
+    24, 26, -55, -55, -55, -55, -55, -55, -55, -55, -55, -55,
+    -55, -55, -55, -54, -54, -54, -54, -54, -54, -54, -54, -54,
+    -54, -54, 20, 21, 22, 23, 25, 27, 19, 24, 26, -54,
+    -54, -54, -54, -54, -54, -54, -54, -54, -54, -54, -54, -54,
+    -42, -42, -42, -42, -42, -42, -42, -42, -42, -42, -42, -42,
+    -42, -42, -42, -42, -42, -42, -42, -42, -42, -42, -42, -42,
+    -42, -42, -42, -42, -42, -42, 103, -42, -42, -44, -44, -44,
+    -44, -44, -44, -44, -44, 104, -44, -44, -44, -44, -44, -44,
+    -44, -44, -44, -44, -44, -44, -44, -44, -44, -44, -44, -44,
+    -44, -44, -44, -44, -44, -44, -45, -45, -45, -45, -45, -45,
+    -45, -45, 105, -45, -45, -45, -45, -45, -45, -45, -45, -45,
+    -45, -45, -45, -45, -45, -45, -45, -45, -45, -45, -45, -45,
+    -45, -45, -45, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 106, 0, 0, 0, 0, 0, 0, 0,
+    -46, -46, -46, -46, -46, -46, -46, -46, 108, -46, -46, -46,
+    -46, -46, -46, -46, -46, -46, -46, -46, -46, -46, -46, -46,
+    -46, -46, -46, -46, -46, -46, -46, -46, -46, -56, -56, -56,
+    -56, -56, -56, -56, -56, -56, -56, -56, 20, 21, 22, 23,
+    25, 27, 19, 24, 26, -56, -56, -56, -56, -56, -56, -56,
+    -56, -56, -56, -56, -56, -56, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const jm_pgo: i16[16] = [
-    0, 131, 0, 123, 117, 115, 113, 60, 2, 28,
-    4, 6, 3, 109, 0, 0,
+const jm_dgoto_row: u16[128] = [
+    0, 14, 14, 28, 42, 14, 14, 14, 14, 14,
+    14, 14, 56, 70, 84, 14, 98, 14, 112, 126,
+    140, 154, 168, 182, 196, 210, 224, 238, 14, 252,
+    14, 266, 14, 280, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 294, 308, 14,
+    14, 14, 14, 14, 14, 14, 14, 322, 14, 14,
+    336, 350, 14, 364, 14, 14, 14, 14, 14, 14,
+    378, 14, 14, 14, 14, 14, 14, 14, 392, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 406, 14, 14, 14, 14, 14, 14, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+const jm_dgoto: u8[512] = [
+    0, 1, 2, 5, 3, 0, 0, 0, 0, 6, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 32, 5, 3, 0,
+    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 34, 5,
+    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 36, 0, 35, 0, 0,
+    0, 0, 41, 5, 3, 0, 0, 40, 0, 6, 38, 0,
+    0, 0, 0, 0, 43, 5, 3, 0, 0, 0, 0, 6,
+    0, 0, 0, 0, 0, 0, 44, 5, 3, 0, 0, 0,
+    0, 6, 0, 0, 0, 0, 0, 0, 45, 5, 3, 0,
+    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 46, 5,
+    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+    47, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
+    0, 0, 48, 5, 3, 0, 0, 0, 0, 6, 0, 0,
+    0, 0, 0, 0, 49, 5, 3, 0, 0, 0, 0, 6,
+    0, 0, 0, 0, 0, 0, 50, 5, 3, 0, 0, 0,
+    0, 6, 0, 0, 0, 0, 0, 0, 51, 5, 3, 0,
+    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 52, 5,
+    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 53, 0, 0, 0, 54, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 61, 0, 0, 0, 0,
+    0, 0, 0, 0, 62, 5, 3, 0, 0, 0, 0, 6,
+    0, 0, 0, 0, 0, 0, 66, 5, 3, 0, 0, 0,
+    65, 6, 0, 0, 63, 64, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 36, 0, 81, 0, 0, 0, 0, 41, 5,
+    3, 0, 0, 0, 0, 6, 82, 0, 0, 0, 0, 0,
+    89, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 0, 0,
+    0, 0, 0, 0, 91, 5, 3, 0, 0, 0, 0, 6,
+    0, 0, 0, 0, 0, 0, 92, 5, 3, 0, 0, 0,
+    0, 6, 0, 0, 0, 0, 0, 0, 66, 5, 3, 0,
+    0, 0, 65, 6, 0, 0, 97, 64, 0, 0, 66, 5,
+    3, 0, 0, 0, 100, 6, 0, 0, 0, 0, 0, 0,
+    106, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 ];
 let JM_STATE_CAP = 128;
-let JM_ACT_CAP = 256;
-let JM_PGO_CAP = 16;
+let JM_DACT_CAP = 2048;
+let JM_DGOTO_CAP = 512;
 
-const jm_r1: i8[64] = [
-    0, 1, 2, 2, 2, 2, 2, 2, 2, 2,
-    2, 2, 2, 4, 4, 4, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3, 3, 5,
-    5, 5, 5, 5, 6, 6, 6, 6, 6, 7,
-    7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-    7, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13, 8, 8, 0,
+const jm_prod: u32[64] = [
+    0, 16777473, 513, 16777730, 16777731, 16777731, 16777731, 16777731,
+    16777731, 16777731, 16777731, 16777731, 16777731, 1025, 16778243, 16778242,
+    16777985, 16777985, 16777985, 16777985, 16777985, 16777988, 16777987, 16777987,
+    16777987, 16777987, 16777987, 16777985, 16777987, 16778497, 16778497, 16778500,
+    16778499, 16778499, 16778755, 16778755, 16778755, 16778753, 16778755, 16779009,
+    16779010, 16779010, 16779011, 16779010, 16779011, 16779011, 16779012, 16779011,
+    16779012, 16779012, 16779013, 16779521, 16779521, 16779777, 16779779, 16780035,
+    16780037, 16780288, 3073, 16780545, 16780547, 2049, 16779266, 0,
 ];
 let JM_PROD_CAP = 64;
 
-const jm_r2: i8[64] = [
-    0, 1, 1, 2, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 1, 3, 2, 1, 1, 1, 1,
-    1, 4, 3, 3, 3, 3, 3, 1, 3, 1,
-    1, 4, 3, 3, 3, 3, 3, 1, 3, 1,
-    2, 2, 3, 2, 3, 3, 4, 3, 4, 4,
-    5, 1, 1, 1, 3, 3, 5, 0, 1, 1,
-    3, 1, 2, 0,
+const jm_unit_lhs: u8[128] = [
+    0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const jm_chk: i16[128] = [
-    -32768, -1, -2, -4, 20, -3, -9, 6, 7, 22,
-    23, 4, 24, 26, 28, 9, 10, 5, 17, 11,
-    12, 13, 14, 18, 15, 19, 16, 21, -6, 28,
-    9, 10, -2, 24, -2, -11, -9, 4, -10, 8,
-    -7, -2, 30, -2, -2, -2, -2, -2, -2, -2,
-    -2, -2, -2, -5, -9, 23, 4, 26, 28, 8,
-    23, -7, -2, -12, -13, -8, -2, 32, 25, 27,
-    31, 30, 29, 31, 29, 30, 29, 8, 30, 29,
-    24, -11, -10, 29, 29, 29, 29, 25, 31, -2,
-    -9, -2, -2, 8, 30, 30, 8, -12, 27, 29,
-    -8, 30, 30, 8, 8, 25, -2, 8, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-];
+enum JmAct {
+    None,
+    A1,
+    A2,
+    A3,
+    A4,
+    A5,
+    A6,
+    A7,
+    A8,
+    A9,
+    A10,
+    A11,
+    A12,
+    A13,
+    A14,
+    A15,
+    A16,
+    A17,
+    A18,
+    A19,
+    A20,
+    A21,
+    A22,
+    A23,
+    A24,
+    A25,
+    A26,
+    A27,
+    A28,
+    A29,
+    A30,
+    A31,
+    A32,
+    A33,
+    A34,
+    A35,
+    A36,
+    A37,
+    A38,
+    A39,
+    A40,
+}
 
-const jm_def: i8[128] = [
-    0, -2, 1, 2, 0, 13, 16, 17, 18, 19,
-    20, 51, 0, 0, 0, 27, 0, 52, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 15, 0,
-    37, 0, 3, 57, 0, 0, 0, 51, 0, 0,
-    0, 53, 39, 0, 4, 5, 6, 7, 8, 9,
-    10, 11, 12, 14, 29, 30, 51, 0, 0, 0,
-    0, 0, 0, 0, 58, 59, 61, 0, 22, 23,
-    0, 0, 24, 0, 25, 40, 26, 41, 43, 28,
-    57, 0, 0, 34, 35, 36, 38, 21, 0, 62,
-    0, 55, 54, 42, 44, 45, 47, 0, 32, 33,
-    60, 0, 46, 48, 49, 31, 56, 50, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,
+const jm_act_kind: JmAct[64] = [
+    JmAct.None, JmAct.A1, JmAct.None, JmAct.A2, JmAct.A3, JmAct.A4, JmAct.A5, JmAct.A6,
+    JmAct.A7, JmAct.A8, JmAct.A9, JmAct.A10, JmAct.A11, JmAct.None, JmAct.A12, JmAct.A13,
+    JmAct.A14, JmAct.A15, JmAct.A16, JmAct.A17, JmAct.A18, JmAct.A19, JmAct.A20, JmAct.A21,
+    JmAct.A22, JmAct.A23, JmAct.A20, JmAct.A24, JmAct.A25, JmAct.A14, JmAct.A18, JmAct.A19,
+    JmAct.A21, JmAct.A22, JmAct.A23, JmAct.A18, JmAct.A20, JmAct.A24, JmAct.A25, JmAct.A26,
+    JmAct.A27, JmAct.A28, JmAct.A29, JmAct.A26, JmAct.A27, JmAct.A28, JmAct.A29, JmAct.A30,
+    JmAct.A31, JmAct.A32, JmAct.A33, JmAct.A34, JmAct.A34, JmAct.A35, JmAct.A36, JmAct.A37,
+    JmAct.A38, JmAct.A39, JmAct.None, JmAct.A35, JmAct.A36, JmAct.None, JmAct.A40, JmAct.None,
 ];
 
 const jm_tok1: i8[126] = [
@@ -605,12 +821,11 @@ struct JmErrorMessage {
 const jm_error_messages: JmErrorMessage[0] = [
 ];
 
-// parser for gooseyacc output
+// parser for gooseyacc output (row-deduplicated direct action & goto tables)
 
 const JM_DEBUG = false;
 let jm_error_verbose = true;
 
-let JM_FLAG = -32768;
 let JM_TOK_START = 4;
 
 fn jm_tokname(c: i32) -> u8[>..] {
@@ -643,41 +858,18 @@ fn jm_error_message(state: i32, lookahead: i32) -> u8[>..] {
 
     var expected: i32[..4] = [];
 
-    // Look for shiftable tokens.
-    let base: i32 = jm_pact[state % JM_STATE_CAP];
-    var tok: i32 = JM_TOK_START;
-    while tok - 1 < jm_toknames.len {
-        let n: i32 = base + tok;
-        if n >= 0 && n < JM_LAST {
-            let act_s: i32 = jm_act[n % JM_ACT_CAP];
-            if jm_chk[act_s % JM_STATE_CAP] == tok {
+    let ro: i32 = jm_act_row[(state as! u32) % JM_STATE_CAP];
+    if ro >= 0 {
+        var tok: u32 = JM_TOK_START;
+        while tok - 1 < jm_toknames.len {
+            let act: i32 = jm_dact[((ro as! u32) + tok) % JM_DACT_CAP];
+            if act != 0 && act != 32767 {
                 if expected.len == expected.cap {
                     return res;
                 }
-                expected.push(tok);
+                expected.push(tok as! i32);
             }
-        }
-        tok += 1;
-    }
-
-    if jm_def[state % JM_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while jm_exca[i % JM_EXCA_CAP] != -1 || jm_exca[(i + 1) % JM_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
-        while jm_exca[i % JM_EXCA_CAP] >= 0 {
-            let etok: i32 = jm_exca[i % JM_EXCA_CAP];
-            if etok >= JM_TOK_START && jm_exca[(i + 1) % JM_EXCA_CAP] != 0 {
-                if expected.len == expected.cap {
-                    return res;
-                }
-                expected.push(etok);
-            }
-            i += 2;
-        }
-        if jm_exca[(i + 1) % JM_EXCA_CAP] != 0 {
-            return res;
+            tok += 1;
         }
     }
 
@@ -700,7 +892,7 @@ inline fn jm_lex1<L>(lex: L&) -> i32, i32, JmTok {
         tok = jm_tok1[ch];
     } else if ch <= 0 {
         tok = jm_tok1[0];
-    } else {
+    } else if jm_tok3.len > 1 {
         var i: u32 = 0;
         loop {
             let i1: u32 = i + 1;
@@ -734,56 +926,48 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     jm_vals.push(JmSym.Empty);
 
     loop {
-        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
-        let jm_sidx = jm_state % JM_STATE_CAP;
-        var jm_n: i32 = jm_pact[jm_sidx];
-        if jm_n > JM_FLAG {
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let jm_ro: i32 = jm_act_row[jm_state % JM_STATE_CAP];
+        var jm_n: i32 = 0;
+        if jm_ro < 0 {
+            jm_n = -jm_ro;
+        } else {
             if jm_char < 0 {
                 jm_char, jm_token, jm_lval = jm_lex1(lex);
             }
-            jm_n += jm_token;
-            if jm_n >= 0 && jm_n < JM_LAST {
-                let jm_act_s: u32 = (jm_act[jm_n % JM_ACT_CAP] as! u32);
-                if jm_chk[jm_act_s % JM_STATE_CAP] == jm_token {
-                    jm_char = -1;
-                    jm_token = -1;
-                    jm_state = jm_act_s;
-                    if jm_errflag > 0 {
-                        jm_errflag -= 1;
+            let jm_a: i32 = jm_dact[((jm_ro as! u32) + (jm_token as! u32)) % JM_DACT_CAP];
+            if jm_a > 0 {
+                if jm_a == 32767 {
+                    return 0;
+                }
+                jm_char = -1;
+                jm_token = -1;
+                var jm_ns: u32 = (jm_a - 1) as! u32;
+                let jm_ul0: u32 = jm_unit_lhs[jm_ns % JM_STATE_CAP];
+                if jm_ul0 != 0 {
+                    let jm_gr: u32 = jm_dgoto_row[jm_state % JM_STATE_CAP];
+                    jm_ns = jm_dgoto[(jm_gr + jm_ul0) % JM_DGOTO_CAP];
+                    loop {
+                        let jm_ul: u32 = jm_unit_lhs[jm_ns % JM_STATE_CAP];
+                        if jm_ul == 0 { break; }
+                        jm_ns = jm_dgoto[(jm_gr + jm_ul) % JM_DGOTO_CAP];
                     }
-                    jm_states.push(jm_state as! u16);                    jm_vals.push(match jm_lval {
+                }
+                jm_state = jm_ns;
+                if jm_errflag > 0 {
+                    jm_errflag -= 1;
+                }
+                jm_states.push(jm_state as! u16);                    jm_vals.push(match jm_lval {
                         Empty => JmSym.Empty,
                         Span v => JmSym.Span { start: v.start, len: v.len },
                         Num v => JmSym.Num { v: v.v },
-                    });                    continue;
+                    });                let jm_ro2: i32 = jm_act_row[jm_state % JM_STATE_CAP];
+                if jm_ro2 >= 0 {
+                    continue;
                 }
-            }
-        }
-
-        // default state action
-        jm_n = jm_def[jm_sidx];
-        if jm_n == -2 {
-            if jm_char < 0 {
-                jm_char, jm_token, jm_lval = jm_lex1(lex);
-            }
-            var jm_xi: u32 = 0;
-            loop {
-                if jm_exca[jm_xi % JM_EXCA_CAP] == -1 && jm_exca[(jm_xi + 1) % JM_EXCA_CAP] == (jm_state as! i32) {
-                    break;
-                }
-                jm_xi += 2;
-            }
-            jm_xi += 2;
-            loop {
-                jm_n = jm_exca[jm_xi % JM_EXCA_CAP];
-                if jm_n < 0 || jm_n == jm_token {
-                    break;
-                }
-                jm_xi += 2;
-            }
-            jm_n = jm_exca[(jm_xi + 1) % JM_EXCA_CAP];
-            if jm_n < 0 {
-                return 0;
+                jm_n = -jm_ro2;
+            } else {
+                jm_n = -jm_a;
             }
         }
 
@@ -797,11 +981,11 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 var jm_recovered = false;
                 while jm_states.len > 0 {
                     let jm_top_s: u32 = jm_states[jm_states.len - 1];
-                    let jm_en: i32 = jm_pact[jm_top_s % JM_STATE_CAP] + JM_ERR_CODE;
-                    if jm_en >= 0 && jm_en < JM_LAST {
-                        let jm_es: u32 = (jm_act[jm_en % JM_ACT_CAP] as! u32);
-                        if jm_chk[jm_es % JM_STATE_CAP] == JM_ERR_CODE {
-                            jm_state = jm_es;
+                    let jm_ero: i32 = jm_act_row[jm_top_s % JM_STATE_CAP];
+                    if jm_ero >= 0 {
+                        let jm_ea: i32 = jm_dact[((jm_ero as! u32) + (JM_ERR_CODE as! u32)) % JM_DACT_CAP];
+                        if jm_ea > 0 && jm_ea != 32767 {
+                            jm_state = (jm_ea - 1) as! u32;
                             jm_states.push(jm_state as! u16);
                             jm_vals.push(jm_val);
                             jm_recovered = true;
@@ -826,103 +1010,94 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
 
         // reduction by production jm_n
-        let jm_nt: i32 = jm_n;
-        let jm_ridx = (jm_nt as! u32) % JM_PROD_CAP;
-        let jm_rhs_len: i64 = jm_r2[jm_ridx];
-        let jm_base: i64 = jm_vals.len - jm_rhs_len - 1;
-        assert(jm_base >= 0 && jm_base < jm_states.len && jm_base < jm_vals.len);
-        var jm_set_val = true;
-        {
+        let jm_ridx: u32 = (jm_n as! u32) % JM_PROD_CAP;
+        let jm_p: u32 = jm_prod[jm_ridx];
+        let jm_rhs_len: u32 = jm_p & 255;
+        let jm_base: u32 = (jm_vals.len as! u32) - jm_rhs_len - 1;
+        assert(jm_base < jm_states.len && jm_base < jm_vals.len);
+        var jm_set_val = false;
+        if (jm_p & 0x1000000) != 0 {
+            jm_set_val = true;
             let jm_v = jm_vals[jm_base..];
+            let jm_actk = jm_act_kind[jm_ridx];
 
-        match jm_nt {
+        match jm_actk {
 
-        1 => { assert(jm_v.len > 1);
+        A1 => { assert(jm_v.len > 1);
                 ctx.roots.push(jm_as_Node(jm_v[1]).r);
                 jm_val = jm_as_Node(jm_v[1]);
             },
-        2 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
-        3 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: jm_as_Node(jm_v[2]).r }) }; },
-        4 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        5 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        6 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        7 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        8 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        9 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        10 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        11 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        12 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        13 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
-        14 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        15 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[2]).r }) }; },
-        16 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        17 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.RawStr { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        18 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        19 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Current) }; },
-        20 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        21 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
-        22 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
-        23 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        24 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        25 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
-        26 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
-        27 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
-        28 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
-        29 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        30 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        31 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
-        32 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        33 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        34 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
-        35 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        36 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
-        37 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
-        38 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
-        39 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        40 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        41 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
-        42 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
-        43 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        44 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        45 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
-        46 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
-        47 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[3]).v }) }; },
-        48 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
-        49 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
-        50 => { assert(jm_v.len > 5); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: true, step: jm_as_Num(jm_v[5]).v }) }; },
-        51 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
-        52 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
-        53 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
-        54 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
-        55 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[1]).start, klen: jm_as_Span(jm_v[1]).len, val: jm_as_Node(jm_v[3]).r, next: null }), n: 1 }; },
-        56 => { assert(jm_v.len > 5); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[3]).start, klen: jm_as_Span(jm_v[3]).len, val: jm_as_Node(jm_v[5]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
-        57 => { jm_val = JmSym.List { head: null, n: 0 }; },
-        58 => { assert(jm_v.len > 1); jm_val = jm_as_List(jm_v[1]); },
-        59 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
-        60 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
-        61 => { assert(jm_v.len > 1); jm_val = jm_as_Node(jm_v[1]); },
-        62 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: jm_as_Node(jm_v[2]).r }) }; },
-        _ => { if jm_rhs_len == 0 { jm_val = JmSym.Empty; } else { jm_set_val = false; } },
+        A2 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: jm_as_Node(jm_v[2]).r }) }; },
+        A3 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A4 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A5 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A6 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A7 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A8 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A9 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A10 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A11 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A12 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
+        A13 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[2]).r }) }; },
+        A14 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
+        A15 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.RawStr { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
+        A16 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
+        A17 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Current) }; },
+        A18 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
+        A19 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
+        A20 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
+        A21 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
+        A22 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
+        A23 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
+        A24 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
+        A25 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
+        A26 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        A27 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        A28 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
+        A29 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
+        A30 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[3]).v }) }; },
+        A31 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
+        A32 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
+        A33 => { assert(jm_v.len > 5); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: true, step: jm_as_Num(jm_v[5]).v }) }; },
+        A34 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
+        A35 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
+        A36 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        A37 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[1]).start, klen: jm_as_Span(jm_v[1]).len, val: jm_as_Node(jm_v[3]).r, next: null }), n: 1 }; },
+        A38 => { assert(jm_v.len > 5); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[3]).start, klen: jm_as_Span(jm_v[3]).len, val: jm_as_Node(jm_v[5]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        A39 => { jm_val = JmSym.List { head: null, n: 0 }; },
+        A40 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: jm_as_Node(jm_v[2]).r }) }; },
+        _ => {},
     }
+        } else if jm_rhs_len == 0 {
+            jm_val = JmSym.Empty;
+            jm_set_val = true;
         }
 
-        // consult goto table (check-free .rodata loads via power-of-2 mask)
-        let jm_lhs: u32 = (jm_r1[jm_ridx] as! u32);
-        let jm_g: u32 = (jm_pgo[jm_lhs % JM_PGO_CAP] as! u32);
-        let jm_j: u32 = jm_g + jm_states[jm_base] + 1;
-        if jm_j >= JM_LAST {
-            jm_state = (jm_act[jm_g % JM_ACT_CAP] as! u32);
-        } else {
-            jm_state = (jm_act[jm_j % JM_ACT_CAP] as! u32);
-            if jm_chk[jm_state % JM_STATE_CAP] != -(jm_lhs as i64) {
-                jm_state = (jm_act[jm_g % JM_ACT_CAP] as! u32);
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let jm_lhs: u32 = (jm_p >> 8) & 65535;
+        let jm_base_s: u32 = jm_states[jm_base];
+        let jm_gr: u32 = jm_dgoto_row[jm_base_s % JM_STATE_CAP];
+        jm_state = jm_dgoto[(jm_gr + jm_lhs) % JM_DGOTO_CAP];
+        loop {
+            let jm_ul: u32 = jm_unit_lhs[jm_state % JM_STATE_CAP];
+            if jm_ul != 0 {
+                jm_state = jm_dgoto[(jm_gr + jm_ul) % JM_DGOTO_CAP];
+                continue;
             }
+            if jm_char < 0 { break; }
+            let jm_nro: i32 = jm_act_row[jm_state % JM_STATE_CAP];
+            if jm_nro < 0 { break; }
+            let jm_na: i32 = jm_dact[((jm_nro as! u32) + (jm_token as! u32)) % JM_DACT_CAP];
+            if jm_na >= 0 { break; }
+            let jm_np: u32 = jm_prod[((-jm_na) as! u32) % JM_PROD_CAP];
+            if (jm_np & 0x10000FF) != 1 { break; }
+            jm_state = jm_dgoto[(jm_gr + ((jm_np >> 8) & 65535)) % JM_DGOTO_CAP];
         }
         if jm_rhs_len == 0 {
             jm_states.push(jm_state as! u16);
             jm_vals.push(jm_val);
         } else {
-            let jm_top: i64 = jm_base + 1;
+            let jm_top: u32 = jm_base + 1;
             assert(jm_top < jm_states.len && jm_top < jm_vals.len);
             jm_states[jm_top] = jm_state as! u16;
             if jm_set_val {
@@ -959,7 +1134,7 @@ fn jm_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
     }
 }
 
-inline fn jm_scan_u64le(b: const u8[:], at: i64) -> u64 {
+inline fn jm_scan_u64le(b: const u8[:], at: u32) -> u64 {
     let s = b[at..at + 8];
     s[0]
         | ((s[1] as u64) << 8)
@@ -972,37 +1147,37 @@ inline fn jm_scan_u64le(b: const u8[:], at: i64) -> u64 {
 }
 
 inline fn jm_find_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = jm_scan_u64le(cls, pos) & JM_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & JM_SCAN_WS) == 0 {
+    while pos < clen && (cls[pos] & JM_SCAN_WS) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn jm_skip_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & JM_SCAN_WS) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & JM_SCAN_WS) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~jm_scan_u64le(cls, pos)) & JM_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & JM_SCAN_WS) != 0 {
+    while pos < clen && (cls[pos] & JM_SCAN_WS) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 

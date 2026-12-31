@@ -1526,96 +1526,203 @@ pat_bound:
 // High-speed Goose Lexer (`%scan` SIMD + zero-backtrack 1-pass disambiguation)
 // ============================================================================
 
+// 256-byte character class table (bit0=id_start, bit1=id_cont, bit2=digit, bit3=hex, bit4=ws)
+const LEX_CLS: u8[256] = [
+    0,0,0,0,0,0,0,0,0,16,16,0,0,16,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    14,14,14,14,14,14,14,14,14,14,0,0,0,0,0,0,
+    0,11,11,11,11,11,11,3,3,3,3,3,3,3,3,3,
+    3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,3,
+    0,11,11,11,11,11,11,3,3,3,3,3,3,3,3,3,
+    3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+];
+
 inline fn is_id_start(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    return (LEX_CLS[c] & 1) != 0;
 }
 
 inline fn is_id_cont(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    return (LEX_CLS[c] & 2) != 0;
 }
 
 inline fn is_digit(c: u8) -> bool {
-    return c >= '0' && c <= '9';
+    return (LEX_CLS[c] & 4) != 0;
 }
 
 inline fn is_hex(c: u8) -> bool {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    return (LEX_CLS[c] & 8) != 0;
 }
 
-// Fast length + first-byte keyword lookup (no hash table, mirrors C++ LookupKeyword).
-fn lookup_keyword(s: const u8[:]) -> i32 {
+const CTX_ROOT:       i32 = -1;
+const CTX_PURE:       i32 = -2;
+const CTX_CORO:       i32 = -3;
+const CTX_PAR:        i32 = -4;
+const CTX_REDUCE:     i32 = -5;
+const CTX_FN_MOD:     i32 = -6;
+const CTX_DEPRECATED: i32 = -7;
+const CTX_FROM:       i32 = -8;
+const CTX_DISTINCT:   i32 = -9;
+const CTX_LINEAR:     i32 = -10;
+const CTX_UPTO:       i32 = -11;
+const CTX_REQUIRES:   i32 = -12;
+const CTX_ENSURES:    i32 = -13;
+const CTX_YIELD:      i32 = -14;
+const CTX_RESUME:     i32 = -15;
+
+// Fast length + first-byte switch classifying BOTH reserved keywords (`> 0`)
+// and contextual keywords (`< 0`) in one pass so 99% of identifiers skip all
+// contextual lookahead and string comparisons.
+inline fn lookup_word(s: const u8[:]) -> i32 {
     let n = s.len;
-    if n < 2 || n > 9 { return IDENT; }
+    if n < 2 || n > 10 { return IDENT; }
     let c0 = s[0];
-    if c0 < 'a' || c0 > 'w' { return IDENT; }
-    if n == 2 {
-        if s == "if" { return KW_IF; }
-        if s == "fn" { return KW_FN; }
-        if s == "in" { return KW_IN; }
-        if s == "as" { return KW_AS; }
-        if s == "i8" { return KW_TI8; }
-        if s == "u8" { return KW_TU8; }
-        return IDENT;
-    }
-    if n == 3 {
-        if s == "let" { return KW_LET; }
-        if s == "var" { return KW_VAR; }
-        if s == "for" { return KW_FOR; }
-        if s == "i16" { return KW_TI16; }
-        if s == "i32" { return KW_TI32; }
-        if s == "i64" { return KW_TI64; }
-        if s == "u16" { return KW_TU16; }
-        if s == "u32" { return KW_TU32; }
-        if s == "u64" { return KW_TU64; }
-        if s == "f32" { return KW_TF32; }
-        if s == "f64" { return KW_TF64; }
-        if s == "pad" { return KW_PAD; }
-        return IDENT;
-    }
-    if n == 4 {
-        if s == "else" { return KW_ELSE; }
-        if s == "true" { return KW_TRUE; }
-        if s == "null" { return KW_NULL; }
-        if s == "bool" { return KW_TBOOL; }
-        if s == "enum" { return KW_ENUM; }
-        if s == "type" { return KW_TYPE; }
-        if s == "loop" { return KW_LOOP; }
-        if s == "simd" { return KW_SIMD; }
-        if s == "self" { return KW_SELF; }
-        return IDENT;
-    }
-    if n == 5 {
-        if s == "const" { return KW_CONST; }
-        if s == "while" { return KW_WHILE; }
-        if s == "break" { return KW_BREAK; }
-        if s == "match" { return KW_MATCH; }
-        if s == "guard" { return KW_GUARD; }
-        if s == "defer" { return KW_DEFER; }
-        if s == "false" { return KW_FALSE; }
-        if s == "block" { return KW_BLOCK; }
-        return IDENT;
-    }
-    if n == 6 {
-        if s == "return" { return KW_RETURN; }
-        if s == "struct" { return KW_STRUCT; }
-        if s == "import" { return KW_IMPORT; }
-        if s == "extern" { return KW_EXTERN; }
-        if s == "export" { return KW_EXPORT; }
-        if s == "varint" { return KW_TVARINT; }
-        return IDENT;
-    }
-    if n == 8 {
-        if s == "continue" { return KW_CONTINUE; }
-        if s == "reusable" { return KW_REUSABLE; }
-        return IDENT;
-    }
-    if n == 9 {
-        if s == "namespace" { return KW_NAMESPACE; }
-        if s == "recursive" { return KW_RECURSIVE; }
-        if s == "thread_fn" { return KW_THREADFN; }
-        return IDENT;
+    if c0 < 'a' || c0 > 'y' { return IDENT; }
+    match n {
+        2 => {
+            let c1 = s[1];
+            match c0 {
+                'a' => if c1 == 's' { return KW_AS; },
+                'f' => if c1 == 'n' { return KW_FN; },
+                'i' => {
+                    if c1 == 'f' { return KW_IF; }
+                    if c1 == 'n' { return KW_IN; }
+                    if c1 == '8' { return KW_TI8; }
+                },
+                'u' => if c1 == '8' { return KW_TU8; },
+                _ => {},
+            }
+        },
+        3 => {
+            let c1 = s[1];
+            let c2 = s[2];
+            match c0 {
+                'f' => {
+                    if c1 == 'o' && c2 == 'r' { return KW_FOR; }
+                    if c1 == '3' && c2 == '2' { return KW_TF32; }
+                    if c1 == '6' && c2 == '4' { return KW_TF64; }
+                },
+                'i' => {
+                    if c1 == '6' && c2 == '4' { return KW_TI64; }
+                    if c1 == '3' && c2 == '2' { return KW_TI32; }
+                    if c1 == '1' && c2 == '6' { return KW_TI16; }
+                },
+                'l' => if c1 == 'e' && c2 == 't' { return KW_LET; },
+                'p' => {
+                    if c1 == 'a' {
+                        if c2 == 'r' { return CTX_PAR; }
+                        if c2 == 'd' { return KW_PAD; }
+                    }
+                },
+                'u' => {
+                    if c1 == '3' && c2 == '2' { return KW_TU32; }
+                    if c1 == '6' && c2 == '4' { return KW_TU64; }
+                    if c1 == '1' && c2 == '6' { return KW_TU16; }
+                },
+                'v' => if c1 == 'a' && c2 == 'r' { return KW_VAR; },
+                _ => {},
+            }
+        },
+        4 => {
+            let c1 = s[1];
+            let c2 = s[2];
+            let c3 = s[3];
+            match c0 {
+                'b' => if c1 == 'o' && c2 == 'o' && c3 == 'l' { return KW_TBOOL; },
+                'c' => if c1 == 'o' && c2 == 'r' && c3 == 'o' { return CTX_CORO; },
+                'e' => {
+                    if c1 == 'l' && c2 == 's' && c3 == 'e' { return KW_ELSE; }
+                    if c1 == 'n' && c2 == 'u' && c3 == 'm' { return KW_ENUM; }
+                },
+                'f' => if c1 == 'r' && c2 == 'o' && c3 == 'm' { return CTX_FROM; },
+                'l' => if c1 == 'o' && c2 == 'o' && c3 == 'p' { return KW_LOOP; },
+                'n' => if c1 == 'u' && c2 == 'l' && c3 == 'l' { return KW_NULL; },
+                'p' => if c1 == 'u' && c2 == 'r' && c3 == 'e' { return CTX_PURE; },
+                'r' => if c1 == 'o' && c2 == 'o' && c3 == 't' { return CTX_ROOT; },
+                's' => {
+                    if c1 == 'e' && c2 == 'l' && c3 == 'f' { return KW_SELF; }
+                    if c1 == 'i' && c2 == 'm' && c3 == 'd' { return KW_SIMD; }
+                },
+                't' => {
+                    if c1 == 'r' && c2 == 'u' && c3 == 'e' { return KW_TRUE; }
+                    if c1 == 'y' && c2 == 'p' && c3 == 'e' { return KW_TYPE; }
+                },
+                'u' => if c1 == 'p' && c2 == 't' && c3 == 'o' { return CTX_UPTO; },
+                _ => {},
+            }
+        },
+        5 => match c0 {
+            'b' => {
+                if s == "break" { return KW_BREAK; }
+                if s == "block" { return KW_BLOCK; }
+            },
+            'c' => if s == "const" { return KW_CONST; },
+            'd' => if s == "defer" { return KW_DEFER; },
+            'f' => if s == "false" { return KW_FALSE; },
+            'g' => if s == "guard" { return KW_GUARD; },
+            'm' => if s == "match" { return KW_MATCH; },
+            'w' => if s == "while" { return KW_WHILE; },
+            'y' => if s == "yield" { return CTX_YIELD; },
+            _ => {},
+        },
+        6 => match c0 {
+            'e' => {
+                if s == "extern" { return KW_EXTERN; }
+                if s == "export" { return KW_EXPORT; }
+            },
+            'i' => {
+                if s == "import" { return KW_IMPORT; }
+                if s == "inline" { return CTX_FN_MOD; }
+            },
+            'l' => if s == "linear" { return CTX_LINEAR; },
+            'r' => {
+                if s == "return" { return KW_RETURN; }
+                if s == "reduce" { return CTX_REDUCE; }
+                if s == "resume" { return CTX_RESUME; }
+            },
+            's' => if s == "struct" { return KW_STRUCT; },
+            'v' => if s == "varint" { return KW_TVARINT; },
+            _ => {},
+        },
+        7 => match c0 {
+            'e' => if s == "ensures" { return CTX_ENSURES; },
+            't' => if s == "trusted" { return CTX_FN_MOD; },
+            _ => {},
+        },
+        8 => match c0 {
+            'c' => if s == "continue" { return KW_CONTINUE; },
+            'd' => if s == "distinct" { return CTX_DISTINCT; },
+            'r' => {
+                if s == "requires" { return CTX_REQUIRES; }
+                if s == "reusable" { return KW_REUSABLE; }
+            },
+            _ => {},
+        },
+        9 => match c0 {
+            'a' => if s == "abortfree" { return CTX_FN_MOD; },
+            'c' => if s == "checkfree" { return CTX_FN_MOD; },
+            'n' => if s == "namespace" { return KW_NAMESPACE; },
+            'r' => if s == "recursive" { return KW_RECURSIVE; },
+            't' => if s == "thread_fn" { return KW_THREADFN; },
+            _ => {},
+        },
+        10 => if c0 == 'd' && s == "deprecated" { return CTX_DEPRECATED; },
+        _ => {},
     }
     return IDENT;
+}
+
+inline fn lookup_keyword(s: const u8[:]) -> i32 {
+    let tk = lookup_word(s);
+    return if tk < 0 { IDENT } else { tk };
 }
 
 fn is_fn_mod_word(s: const u8[:]) -> bool {
@@ -1661,10 +1768,6 @@ fn skip_ws_comments(src: const u8[:], scan: const u8[:], p0: i64) -> i64 {
             p = gs_skip_ws(scan, p as! u32);
         } else {
             while p < n && (src[p] == ' ' || src[p] == '\t' || src[p] == '\r' || src[p] == '\n') { p += 1; }
-        }
-        if p + 2 < n && src[p] == 0xEF && src[p + 1] == 0xBB && src[p + 2] == 0xBF {
-            p += 3;
-            continue;
         }
         if p + 1 < n && src[p] == '/' && src[p + 1] == '/' {
             p += 2;
@@ -1904,6 +2007,251 @@ struct GooseLex {
     err_msg:         u8[..128]= "",
 }
 
+fn lex_ctx_word(l: GooseLex&, ctx_k: i32, p: i64) -> i32 {
+    if l.prev_tok == '.' || l.prev_tok == COLONCOLON { return IDENT; }
+    let src = l.src;
+    let scan = l.scan;
+    let n = src.len;
+    match ctx_k {
+        CTX_ROOT => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && src[ns..ne] == "struct" { return KW_ROOT; }
+        },
+        CTX_PURE => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && src[ns..ne] == "fn" { return KW_PURE; }
+        },
+        CTX_CORO => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && src[ns..ne] == "fn" { l.pending_coro = true; return KW_CORO; }
+        },
+        CTX_PAR => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && (src[ns..ne] == "for" || src[ns..ne] == "simd") { return KW_PAR; }
+        },
+        CTX_REDUCE => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && src[ns..ne] == "var" { return KW_REDUCE; }
+        },
+        CTX_FN_MOD => {
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && is_fn_mod_word(src[ns..ne]) { return KW_FN_MOD; }
+        },
+        CTX_DEPRECATED => {
+            let ap = skip_ws_comments(src, scan, p);
+            if ap < n && src[ap] == '"' {
+                return KW_DEPRECATED;
+            }
+            let ns, ne = peek_word(src, scan, p);
+            if ne > ns && is_fn_mod_word(src[ns..ne]) { return KW_DEPRECATED; }
+        },
+        CTX_FROM => {
+            let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
+            if l.in_import {
+                let ap = skip_ws_comments(src, scan, p);
+                if ap < n && src[ap] == '"' { return KW_FROM; }
+            } else if l.ret_depths.len > 0 && l.ret_depths[l.ret_depths.len - 1] == cur_d {
+                let ap = skip_ws_comments(src, scan, p);
+                if ap < n && (is_id_start(src[ap]) || (ap + 1 < n && src[ap] == ':' && src[ap + 1] == ':')) {
+                    l.ret_depths.pop();
+                    return KW_FROM;
+                }
+            }
+        },
+        CTX_DISTINCT => {
+            if l.prev_tok == ':' && is_linear_next_tok(src, scan, skip_ws_comments(src, scan, p), false) {
+                return KW_DISTINCT;
+            }
+        },
+        CTX_LINEAR => {
+            let ap = skip_ws_comments(src, scan, p);
+            if is_linear_next_tok(src, scan, ap, true) {
+                let is_lp = ap < n && src[ap] == '(';
+                let is_as_bang = l.prev_tok == '!' && l.prev_bang_after_as;
+                if !is_lp {
+                    if l.prev_tok == ':' || l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang
+                        || (l.prev_tok == '=' && l.in_type_alias)
+                        || l.prev_tok == ',' || l.prev_tok == '(' || l.prev_tok == TY_LT
+                        || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG {
+                        return KW_LINEAR;
+                    }
+                } else {
+                    let in_struct_or_enum = l.brace_depth < 64 && ((l.struct_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
+                    let in_fn_sig_ty = l.in_fn_sig_depth == l.brace_depth && l.fn_sig_clause == 0;
+                    if l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang || l.prev_tok == TY_LT
+                        || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG
+                        || (l.prev_tok == '=' && l.in_type_alias)
+                        || (l.prev_tok == ':' && (l.in_var_ty || in_fn_sig_ty || l.in_fn_lit_params || in_struct_or_enum))
+                        || ((l.prev_tok == ',' || l.prev_tok == '(') && (l.in_type_alias || l.angle_depth > 0 || in_fn_sig_ty || l.in_var_ty)) {
+                        return KW_LINEAR;
+                    }
+                }
+            }
+        },
+        CTX_UPTO => {
+            if l.prev_tok == KW_TU8 || l.prev_tok == KW_TU16 || l.prev_tok == KW_TU32 || l.prev_tok == KW_TU64 {
+                return KW_UPTO;
+            }
+        },
+        CTX_REQUIRES => {
+            if l.in_fn_sig_depth == l.brace_depth && l.fn_sig_saw_rp && l.paren_depth == 0 && l.fn_sig_clause == 0 {
+                l.fn_sig_clause = 1;
+                return KW_REQUIRES;
+            }
+        },
+        CTX_ENSURES => {
+            if l.in_fn_sig_depth == l.brace_depth && l.fn_sig_saw_rp && l.paren_depth == 0
+                && (l.fn_sig_clause == 0 || (l.fn_sig_clause == 1 && can_end_expr(l.prev_tok))) {
+                l.fn_sig_clause = 2;
+                return KW_ENSURES;
+            }
+        },
+        CTX_YIELD => {
+            if l.in_fn_sig_depth == l.brace_depth && l.fn_sig_saw_rp && l.paren_depth == 0 && l.fn_sig_clause == 0 {
+                return KW_YIELD_SIG;
+            } else if l.coro_depth >= 0 {
+                return KW_YIELD;
+            }
+        },
+        CTX_RESUME => {
+            if l.in_fn_sig_depth == l.brace_depth && l.fn_sig_saw_rp && l.paren_depth == 0 && l.fn_sig_clause == 0 {
+                return KW_RESUME_SIG;
+            }
+        },
+        _ => {},
+    }
+    return IDENT;
+}
+
+fn lex_num(l: GooseLex&, start_u: u32) -> i32, GsTok {
+    let src = l.src;
+    let n: u32 = src.len as! u32;
+    var p: u32 = start_u;
+    var is_flt = false;
+    if src[p] == '0' && p + 1 < n && (src[p + 1] == 'x' || src[p + 1] == 'X') {
+        p += 2;
+        while p < n && (is_hex(src[p]) || src[p] == '_') { p += 1; }
+        if p + 1 < n && src[p] == '.' && is_hex(src[p + 1]) {
+            is_flt = true;
+            p += 1;
+            while p < n && (is_hex(src[p]) || src[p] == '_') { p += 1; }
+        }
+        if p < n && (src[p] == 'p' || src[p] == 'P') {
+            is_flt = true;
+            p += 1;
+            if p < n && (src[p] == '+' || src[p] == '-') { p += 1; }
+            while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
+        }
+    } else {
+        while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
+        if p + 1 < n && src[p] == '.' && is_digit(src[p + 1]) {
+            is_flt = true;
+            p += 1;
+            while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
+        }
+        if p < n && (src[p] == 'e' || src[p] == 'E') {
+            is_flt = true;
+            p += 1;
+            if p < n && (src[p] == '+' || src[p] == '-') { p += 1; }
+            while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
+        }
+    }
+    l.pos = p;
+    let tk: i32 = if is_flt { FLTLIT } else { INTLIT };
+    l.prev_tok = tk;
+    return tk, GsTok.Span { start: start_u, len: p - start_u };
+}
+
+fn lex_lt(l: GooseLex&, p_u: u32) -> i32, GsTok {
+    let src = l.src;
+    let scan = l.scan;
+    let n: u32 = src.len as! u32;
+    let p: i64 = p_u;
+    if p_u + 1 < n && src[p_u + 1] == '=' {
+        l.pos = p_u + 2; l.prev_tok = LTEQ; return LTEQ, GsTok.Empty;
+    }
+    if p_u + 1 < n && src[p_u + 1] == '<' {
+        if p_u + 2 < n && src[p_u + 2] == '=' {
+            l.pos = p_u + 3; l.prev_tok = SHLEQ; return SHLEQ, GsTok.Empty;
+        }
+        l.pos = p_u + 2; l.prev_tok = SHL; return SHL, GsTok.Empty;
+    }
+    var is_ty_lt = false;
+    if l.prev_tok == KW_CONST_FOR {
+        is_ty_lt = true;
+    } else if l.prev_tok == '&' {
+        let ws, we = peek_word(src, scan, p + 1);
+        if we > ws {
+            let w = src[ws..we];
+            if w == "u8" || w == "u16" || w == "u32" || w == "u64" || w == "varint" {
+                let after_w = skip_ws_comments(src, scan, we);
+                if after_w < src.len && (src[after_w] == '>' || (after_w + 2 <= src.len && src[after_w..after_w + 2] == "in")) {
+                    is_ty_lt = true;
+                }
+            }
+        }
+    } else if l.prev_tok == IDENT {
+        let pw = src[l.prev_start..l.prev_start + l.prev_len];
+        let is_builtin_q = pw == "fields" || pw == "variants" || pw == "types"
+            || pw == "same" || pw == "has_default" || pw == "holds_linear";
+        let pbi = l.prev_before_id;
+        let after_ty_intro = pbi == ':' || pbi == ARROW || pbi == KW_AS || pbi == '!'
+            || pbi == KW_CONST || pbi == KW_LINEAR || pbi == KW_DISTINCT
+            || pbi == KW_YIELD_SIG || pbi == KW_RESUME_SIG
+            || pbi == KW_STRUCT || pbi == KW_ENUM || pbi == KW_FN || pbi == KW_THREADFN;
+        let in_ty_ctx = l.angle_depth > 0 || l.in_struct_hdr || l.in_type_alias || after_ty_intro
+            || (l.in_fn_sig_depth == l.brace_depth && (!l.fn_sig_saw_rp || l.paren_depth == 0));
+        if is_builtin_q || in_ty_ctx {
+            is_ty_lt = is_generic_lt(src, scan, p, false);
+        } else {
+            is_ty_lt = is_generic_lt(src, scan, p, true);
+        }
+    }
+    l.pos = p_u + 1;
+    if is_ty_lt {
+        l.angle_depth += 1;
+        if l.angle_bdepth.len < 64 { l.angle_bdepth.push(l.bracket_depth); }
+        l.prev_tok = TY_LT;
+        return TY_LT, GsTok.Empty;
+    }
+    l.prev_tok = '<';
+    return '<', GsTok.Empty;
+}
+
+fn lex_gt(l: GooseLex&, p_u: u32) -> i32, GsTok {
+    let src = l.src;
+    let n: u32 = src.len as! u32;
+    let can_close_angle = l.angle_depth > 0
+        && (l.angle_bdepth.len == 0 || l.angle_bdepth[l.angle_bdepth.len - 1] == l.bracket_depth);
+    if can_close_angle {
+        let can_close_two = l.angle_depth >= 2 && l.angle_bdepth.len >= 2
+            && l.angle_bdepth[l.angle_bdepth.len - 2] == l.bracket_depth;
+        if p_u + 1 < n && src[p_u + 1] == '>' && can_close_two {
+            l.pos = p_u + 2;
+            l.angle_depth -= 1;
+            if l.angle_bdepth.len > 0 { l.angle_bdepth.pop(); }
+            l.pending_gt = true;
+            l.prev_tok = TY_GT;
+            return TY_GT, GsTok.Empty;
+        }
+        l.pos = p_u + 1;
+        l.angle_depth -= 1;
+        if l.angle_bdepth.len > 0 { l.angle_bdepth.pop(); }
+        l.prev_tok = TY_GT;
+        return TY_GT, GsTok.Empty;
+    }
+    if p_u + 1 < n && src[p_u + 1] == '=' {
+        l.pos = p_u + 2; l.prev_tok = GTEQ; return GTEQ, GsTok.Empty;
+    }
+    if p_u + 1 < n && src[p_u + 1] == '>' {
+        if p_u + 2 < n && src[p_u + 2] == '=' {
+            l.pos = p_u + 3; l.prev_tok = SHREQ; return SHREQ, GsTok.Empty;
+        }
+        l.pos = p_u + 2; l.prev_tok = SHR; return SHR, GsTok.Empty;
+    }
+    l.pos = p_u + 1; l.prev_tok = '>'; return '>', GsTok.Empty;
+}
+
 fn lex(l: GooseLex&) -> i32, GsTok {
     if l.pending_gt {
         l.pending_gt = false;
@@ -1915,8 +2263,13 @@ fn lex(l: GooseLex&) -> i32, GsTok {
 
     let src = l.src;
     let scan = l.scan;
-    let n = src.len;
-    var p = skip_ws_comments(src, scan, l.pos);
+    let n: u32 = src.len as! u32;
+    var p: u32 = l.pos as! u32;
+    // Fast inline skip for all whitespace (spaces, tabs, CR, LF) — only call skip_ws_comments on comments
+    while p < n && (LEX_CLS[src[p]] & 16) != 0 { p += 1; }
+    if p + 1 < n && src[p] == '/' && (src[p + 1] == '/' || src[p + 1] == '*') {
+        p = skip_ws_comments(src, scan, p) as! u32;
+    }
     l.pos = p;
     if p >= n {
         l.prev_tok = 0;
@@ -1924,486 +2277,303 @@ fn lex(l: GooseLex&) -> i32, GsTok {
     }
 
     let c = src[p];
+    let cls = LEX_CLS[c];
 
-    if is_id_start(c) {
+    if (cls & 1) != 0 {
         let start = p;
-        if scan.len == n {
-            p = gs_skip_ident_cont(scan, (p + 1) as! u32);
+        if scan.len == src.len {
+            p = gs_skip_ident_cont(scan, p + 1);
         } else {
             p += 1;
-            while p < n && is_id_cont(src[p]) { p += 1; }
+            while p < n && (LEX_CLS[src[p]] & 2) != 0 { p += 1; }
         }
         let word = src[start..p];
         l.pos = p;
-        var tok = lookup_keyword(word);
+        var tok = lookup_word(word);
 
-        // Disambiguate `extern "lib" { ... }` vs `extern fn`
-        if tok == KW_EXTERN {
-            let ap = skip_ws_comments(src, scan, p);
-            if ap < n && src[ap] == '"' {
-                let after_str = skip_ws_comments(src, scan, skip_str_lit(src, ap));
-                if after_str < n && src[after_str] == '{' {
-                    tok = KW_EXTERN_BLK;
-                }
-            }
-        }
-
-        // Disambiguate `simd for` vs `simd fn`
-        if tok == KW_SIMD {
-            let ns, ne = peek_word(src, scan, p);
-            if ne > ns && src[ns..ne] == "for" {
-                tok = KW_SIMD_FOR;
-            }
-        }
-
-        // Combined 2-word `const for` / `const if` / `const assert`
-        if tok == KW_CONST {
-            let ns, ne = peek_word(src, scan, p);
-            if ne > ns {
-                let nw = src[ns..ne];
-                if nw == "for" {
-                    l.pos = ne;
-                    l.prev_tok = KW_CONST_FOR;
-                    l.prev_start = start; l.prev_len = ne - start;
-                    return KW_CONST_FOR, GsTok.Empty;
-                }
-                if nw == "if" {
-                    l.pos = ne;
-                    l.prev_tok = KW_CONST_IF;
-                    l.prev_start = start; l.prev_len = ne - start;
-                    return KW_CONST_IF, GsTok.Empty;
-                }
-                if nw == "assert" {
-                    let after_a = skip_ws_comments(src, scan, ne);
-                    let is_dotassign = after_a + 1 < n && src[after_a] == '.' && src[after_a + 1] == '=';
-                    if after_a < n && src[after_a] != '=' && src[after_a] != ':' && src[after_a] != ',' && !is_dotassign {
-                        l.pos = ne;
-                        l.prev_tok = KW_CONST_ASSERT;
-                        l.prev_start = start; l.prev_len = ne - start;
-                        return KW_CONST_ASSERT, GsTok.Empty;
-                    }
-                }
-            }
-        }
-
-        // Contextual keywords (only when not following `.` or `::`)
-        if tok == IDENT && l.prev_tok != '.' && l.prev_tok != COLONCOLON {
-            let ns, ne = peek_word(src, scan, p);
-            let has_next = ne > ns;
-            if word == "root" && has_next && src[ns..ne] == "struct" {
-                tok = KW_ROOT;
-            } else if word == "pure" && has_next && src[ns..ne] == "fn" {
-                tok = KW_PURE;
-            } else if word == "coro" && has_next && src[ns..ne] == "fn" {
-                tok = KW_CORO;
-                l.pending_coro = true;
-            } else if word == "par" && has_next && (src[ns..ne] == "for" || src[ns..ne] == "simd") {
-                tok = KW_PAR;
-            } else if word == "reduce" && has_next && src[ns..ne] == "var" {
-                tok = KW_REDUCE;
-            } else if (word == "trusted" || word == "checkfree" || word == "abortfree" || word == "inline")
-                && has_next && is_fn_mod_word(src[ns..ne]) {
-                tok = KW_FN_MOD;
-            } else if word == "deprecated" {
-                let ap = skip_ws_comments(src, scan, p);
-                if (ap < n && src[ap] == '"') || (has_next && is_fn_mod_word(src[ns..ne])) {
-                    tok = KW_DEPRECATED;
-                }
-            } else if word == "from" {
-                let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
-                if l.in_import {
-                    let ap = skip_ws_comments(src, scan, p);
-                    if ap < n && src[ap] == '"' { tok = KW_FROM; }
-                } else if l.ret_depths.len > 0 && l.ret_depths[l.ret_depths.len - 1] == cur_d {
-                    let ap = skip_ws_comments(src, scan, p);
-                    if ap < n && (is_id_start(src[ap]) || (ap + 1 < n && src[ap] == ':' && src[ap + 1] == ':')) {
-                        tok = KW_FROM;
-                        l.ret_depths.pop();
-                    }
-                }
-            } else if word == "distinct" && l.prev_tok == ':' && is_linear_next_tok(src, scan, skip_ws_comments(src, scan, p), false) {
-                tok = KW_DISTINCT;
-            } else if word == "linear" {
-                let ap = skip_ws_comments(src, scan, p);
-                if is_linear_next_tok(src, scan, ap, true) {
-                    let is_lp = ap < n && src[ap] == '(';
-                    let is_as_bang = l.prev_tok == '!' && l.prev_bang_after_as;
-                    if !is_lp {
-                        if l.prev_tok == ':' || l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang
-                            || (l.prev_tok == '=' && l.in_type_alias)
-                            || l.prev_tok == ',' || l.prev_tok == '(' || l.prev_tok == TY_LT
-                            || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG {
-                            tok = KW_LINEAR;
-                        }
-                    } else {
-                        let in_struct_or_enum = l.brace_depth < 64 && ((l.struct_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
-                        let in_fn_sig_ty = l.in_fn_sig_depth == l.brace_depth && l.fn_sig_clause == 0;
-                        if l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang || l.prev_tok == TY_LT
-                            || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG
-                            || (l.prev_tok == '=' && l.in_type_alias)
-                            || (l.prev_tok == ':' && (l.in_var_ty || in_fn_sig_ty || l.in_fn_lit_params || in_struct_or_enum))
-                            || ((l.prev_tok == ',' || l.prev_tok == '(') && (l.in_type_alias || l.angle_depth > 0 || in_fn_sig_ty || l.in_var_ty)) {
-                            tok = KW_LINEAR;
-                        }
-                    }
-                }
-            } else if word == "upto"
-                && (l.prev_tok == KW_TU8 || l.prev_tok == KW_TU16 || l.prev_tok == KW_TU32 || l.prev_tok == KW_TU64) {
-                tok = KW_UPTO;
-            } else if l.in_fn_sig_depth == l.brace_depth && l.fn_sig_saw_rp && l.paren_depth == 0 {
-                if l.fn_sig_clause == 0 {
-                    if word == "requires" { tok = KW_REQUIRES; l.fn_sig_clause = 1; }
-                    else if word == "ensures" { tok = KW_ENSURES; l.fn_sig_clause = 2; }
-                    else if word == "yield" { tok = KW_YIELD_SIG; }
-                    else if word == "resume" { tok = KW_RESUME_SIG; }
-                } else if l.fn_sig_clause == 1 && word == "ensures" && can_end_expr(l.prev_tok) {
-                    tok = KW_ENSURES;
-                    l.fn_sig_clause = 2;
-                }
-            } else if word == "yield" && l.coro_depth >= 0 {
-                tok = KW_YIELD;
-            }
-        }
-
-        if tok == KW_IMPORT { l.in_import = true; }
-        else if tok == KW_TYPE { l.in_type_alias = true; }
-        else if tok == KW_STRUCT { l.in_struct_hdr = true; }
-        else if tok == KW_ENUM { l.in_struct_hdr = true; l.in_enum_hdr = true; }
-        else if tok == KW_LET || tok == KW_VAR { l.in_var_ty = true; }
-        else if tok == KW_IN { l.in_var_ty = false; }
-        else if tok == KW_RETURN {
-            let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
-            if l.ret_depths.len < 32 { l.ret_depths.push(cur_d); }
-        }
-        else if tok == KW_FN || tok == KW_THREADFN {
-            let ap = skip_ws_comments(src, scan, p);
-            if ap < n && src[ap] != '(' {
-                l.in_fn_sig_depth = l.brace_depth;
-                l.fn_sig_saw_rp = false;
-                l.fn_sig_clause = 0;
-            }
-        }
-
+        // Fast path: ~90% of words are ordinary identifiers
         if tok == IDENT {
             if l.prev_tok != COLONCOLON { l.prev_before_id = l.prev_tok; }
+            l.prev_tok = IDENT;
+            l.prev_start = start;
+            l.prev_len = p - start;
+            return IDENT, GsTok.Span { start: start, len: p - start };
         }
+
+        if tok < 0 {
+            tok = lex_ctx_word(l, tok, p);
+            if tok == IDENT {
+                if l.prev_tok != COLONCOLON { l.prev_before_id = l.prev_tok; }
+                l.prev_tok = IDENT;
+                l.prev_start = start;
+                l.prev_len = p - start;
+                return IDENT, GsTok.Span { start: start, len: p - start };
+            }
+        } else {
+            match tok {
+                KW_EXTERN => {
+                    let ap = skip_ws_comments(src, scan, p);
+                    if ap < src.len && src[ap] == '"' {
+                        let after_str = skip_ws_comments(src, scan, skip_str_lit(src, ap));
+                        if after_str < src.len && src[after_str] == '{' { tok = KW_EXTERN_BLK; }
+                    }
+                },
+                KW_SIMD => {
+                    let ns, ne = peek_word(src, scan, p);
+                    if ne > ns && src[ns..ne] == "for" { tok = KW_SIMD_FOR; }
+                },
+                KW_CONST => {
+                    let ns, ne = peek_word(src, scan, p);
+                    if ne > ns {
+                        let nw = src[ns..ne];
+                        if nw == "for" {
+                            l.pos = ne; l.prev_tok = KW_CONST_FOR; l.prev_start = start; l.prev_len = ne - start;
+                            return KW_CONST_FOR, GsTok.Empty;
+                        }
+                        if nw == "if" {
+                            l.pos = ne; l.prev_tok = KW_CONST_IF; l.prev_start = start; l.prev_len = ne - start;
+                            return KW_CONST_IF, GsTok.Empty;
+                        }
+                        if nw == "assert" {
+                            let after_a = skip_ws_comments(src, scan, ne);
+                            let is_dotassign = after_a + 1 < src.len && src[after_a] == '.' && src[after_a + 1] == '=';
+                            if after_a < src.len && src[after_a] != '=' && src[after_a] != ':' && src[after_a] != ',' && !is_dotassign {
+                                l.pos = ne; l.prev_tok = KW_CONST_ASSERT; l.prev_start = start; l.prev_len = ne - start;
+                                return KW_CONST_ASSERT, GsTok.Empty;
+                            }
+                        }
+                    }
+                },
+                KW_IMPORT => { l.in_import = true; },
+                KW_TYPE => { l.in_type_alias = true; },
+                KW_STRUCT => { l.in_struct_hdr = true; },
+                KW_ENUM => { l.in_struct_hdr = true; l.in_enum_hdr = true; },
+                KW_LET, KW_VAR => { l.in_var_ty = true; },
+                KW_IN => { l.in_var_ty = false; },
+                KW_RETURN => {
+                    let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
+                    if l.ret_depths.len < 32 { l.ret_depths.push(cur_d); }
+                },
+                KW_FN, KW_THREADFN => {
+                    let ap = skip_ws_comments(src, scan, p);
+                    if ap < src.len && src[ap] != '(' {
+                        l.in_fn_sig_depth = l.brace_depth;
+                        l.fn_sig_saw_rp = false;
+                        l.fn_sig_clause = 0;
+                    }
+                },
+                _ => {},
+            }
+        }
+
         l.prev_tok = tok;
         l.prev_start = start;
         l.prev_len = p - start;
-        if tok == IDENT {
-            return IDENT, GsTok.Span { start: start as! u32, len: (p - start) as! u32 };
-        }
         return tok, GsTok.Empty;
     }
 
-    if is_digit(c) {
-        let start = p;
-        var is_flt = false;
-        if c == '0' && p + 1 < n && (src[p + 1] == 'x' || src[p + 1] == 'X') {
-            p += 2;
-            while p < n && (is_hex(src[p]) || src[p] == '_') { p += 1; }
-            if p + 1 < n && src[p] == '.' && is_hex(src[p + 1]) {
-                is_flt = true;
-                p += 1;
-                while p < n && (is_hex(src[p]) || src[p] == '_') { p += 1; }
-            }
-            if p < n && (src[p] == 'p' || src[p] == 'P') {
-                is_flt = true;
-                p += 1;
-                if p < n && (src[p] == '+' || src[p] == '-') { p += 1; }
-                while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
-            }
-        } else {
-            while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
-            if p + 1 < n && src[p] == '.' && is_digit(src[p + 1]) {
-                is_flt = true;
-                p += 1;
-                while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
-            }
-            if p < n && (src[p] == 'e' || src[p] == 'E') {
-                is_flt = true;
-                p += 1;
-                if p < n && (src[p] == '+' || src[p] == '-') { p += 1; }
-                while p < n && (is_digit(src[p]) || src[p] == '_') { p += 1; }
-            }
-        }
-        l.pos = p;
-        let tk: i32 = if is_flt { FLTLIT } else { INTLIT };
-        l.prev_tok = tk;
-        return tk, GsTok.Span { start: start as! u32, len: (p - start) as! u32 };
+    if (cls & 4) != 0 {
+        return lex_num(l, p);
     }
 
-    if c == '"' {
-        let start = p;
-        p = skip_str_lit(src, p);
-        l.pos = p;
-        l.prev_tok = STRLIT;
-        return STRLIT, GsTok.Span { start: start as! u32, len: (p - start) as! u32 };
-    }
-
-    if c == '\'' {
-        let start = p;
-        p += 1;
-        while p < n && src[p] != '\'' {
-            if src[p] == '\\' && p + 1 < n { p += 2; }
-            else { p += 1; }
-        }
-        if p < n { p += 1; }
-        l.pos = p;
-        l.prev_tok = INTLIT;
-        return INTLIT, GsTok.Span { start: start as! u32, len: (p - start) as! u32 };
-    }
-
-    if c == '<' {
-        if p + 1 < n && src[p + 1] == '=' {
-            l.pos = p + 2; l.prev_tok = LTEQ; return LTEQ, GsTok.Empty;
-        }
-        if p + 1 < n && src[p + 1] == '<' {
-            if p + 2 < n && src[p + 2] == '=' {
-                l.pos = p + 3; l.prev_tok = SHLEQ; return SHLEQ, GsTok.Empty;
+    match c {
+        '(' => { l.pos = p + 1; l.paren_depth += 1; l.prev_tok = '('; return '(', GsTok.Empty; },
+        ')' => {
+            l.pos = p + 1;
+            if l.paren_depth > 0 { l.paren_depth -= 1; }
+            if l.in_fn_sig_depth == l.brace_depth && l.paren_depth == 0 { l.fn_sig_saw_rp = true; }
+            l.prev_tok = ')';
+            return ')', GsTok.Empty;
+        },
+        ',' => { l.pos = p + 1; l.prev_tok = ','; return ',', GsTok.Empty; },
+        ';' => {
+            l.pos = p + 1;
+            l.in_import = false;
+            l.in_type_alias = false;
+            l.in_struct_hdr = false;
+            l.in_enum_hdr = false;
+            l.in_var_ty = false;
+            l.in_fn_lit_params = false;
+            if l.in_fn_sig_depth == l.brace_depth {
+                l.in_fn_sig_depth = -1;
+                l.fn_sig_clause = 0;
+                l.pending_coro = false;
             }
-            l.pos = p + 2; l.prev_tok = SHL; return SHL, GsTok.Empty;
-        }
-        var is_ty_lt = false;
-        if l.prev_tok == KW_CONST_FOR {
-            is_ty_lt = true;
-        } else if l.prev_tok == '&' {
-            let ws, we = peek_word(src, scan, p + 1);
-            if we > ws {
-                let w = src[ws..we];
-                if w == "u8" || w == "u16" || w == "u32" || w == "u64" || w == "varint" {
-                    let after_w = skip_ws_comments(src, scan, we);
-                    if after_w < n && (src[after_w] == '>' || (after_w + 2 <= n && src[after_w..after_w + 2] == "in")) {
-                        is_ty_lt = true;
-                    }
+            let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
+            while l.ret_depths.len > 0 && cur_d <= l.ret_depths[l.ret_depths.len - 1] {
+                l.ret_depths.pop();
+            }
+            l.prev_tok = ';';
+            return ';', GsTok.Empty;
+        },
+        '.' => {
+            if p + 1 < n {
+                let c1 = src[p + 1];
+                if c1 == '.' { l.pos = p + 2; l.prev_tok = DOTDOT; return DOTDOT, GsTok.Empty; }
+                if c1 == '=' {
+                    if p + 2 < n && src[p + 2] == '=' { l.pos = p + 3; l.prev_tok = DOTEQ; return DOTEQ, GsTok.Empty; }
+                    l.pos = p + 2; l.in_var_ty = false; l.prev_tok = DOTASSIGN; return DOTASSIGN, GsTok.Empty;
+                }
+                if c1 == '!' && p + 2 < n && src[p + 2] == '=' {
+                    l.pos = p + 3; l.prev_tok = DOTNEQ; return DOTNEQ, GsTok.Empty;
                 }
             }
-        } else if l.prev_tok == IDENT {
-            let pw = src[l.prev_start..l.prev_start + l.prev_len];
-            let is_builtin_q = pw == "fields" || pw == "variants" || pw == "types"
-                || pw == "same" || pw == "has_default" || pw == "holds_linear";
-            let pbi = l.prev_before_id;
-            let after_ty_intro = pbi == ':' || pbi == ARROW || pbi == KW_AS || pbi == '!'
-                || pbi == KW_CONST || pbi == KW_LINEAR || pbi == KW_DISTINCT
-                || pbi == KW_YIELD_SIG || pbi == KW_RESUME_SIG
-                || pbi == KW_STRUCT || pbi == KW_ENUM || pbi == KW_FN || pbi == KW_THREADFN;
-            let in_ty_ctx = l.angle_depth > 0 || l.in_struct_hdr || l.in_type_alias || after_ty_intro
-                || (l.in_fn_sig_depth == l.brace_depth && (!l.fn_sig_saw_rp || l.paren_depth == 0));
-            if is_builtin_q || in_ty_ctx {
-                is_ty_lt = is_generic_lt(src, scan, p, false);
-            } else {
-                is_ty_lt = is_generic_lt(src, scan, p, true);
-            }
-        }
-        l.pos = p + 1;
-        if is_ty_lt {
-            l.angle_depth += 1;
-            if l.angle_bdepth.len < 64 { l.angle_bdepth.push(l.bracket_depth); }
-            l.prev_tok = TY_LT;
-            return TY_LT, GsTok.Empty;
-        }
-        l.prev_tok = '<';
-        return '<', GsTok.Empty;
-    }
-
-    if c == '>' {
-        let can_close_angle = l.angle_depth > 0
-            && (l.angle_bdepth.len == 0 || l.angle_bdepth[l.angle_bdepth.len - 1] == l.bracket_depth);
-        if can_close_angle {
-            let can_close_two = l.angle_depth >= 2 && l.angle_bdepth.len >= 2
-                && l.angle_bdepth[l.angle_bdepth.len - 2] == l.bracket_depth;
-            if p + 1 < n && src[p + 1] == '>' && can_close_two {
-                l.pos = p + 2;
-                l.angle_depth -= 1;
-                if l.angle_bdepth.len > 0 { l.angle_bdepth.pop(); }
-                l.pending_gt = true;
-                l.prev_tok = TY_GT;
-                return TY_GT, GsTok.Empty;
-            }
+            l.pos = p + 1; l.prev_tok = '.'; return '.', GsTok.Empty;
+        },
+        '[' => { l.pos = p + 1; l.bracket_depth += 1; l.prev_tok = '['; return '[', GsTok.Empty; },
+        ']' => {
             l.pos = p + 1;
-            l.angle_depth -= 1;
-            if l.angle_bdepth.len > 0 { l.angle_bdepth.pop(); }
-            l.prev_tok = TY_GT;
-            return TY_GT, GsTok.Empty;
-        }
-        if p + 1 < n && src[p + 1] == '=' {
-            l.pos = p + 2; l.prev_tok = GTEQ; return GTEQ, GsTok.Empty;
-        }
-        if p + 1 < n && src[p + 1] == '>' {
-            if p + 2 < n && src[p + 2] == '=' {
-                l.pos = p + 3; l.prev_tok = SHREQ; return SHREQ, GsTok.Empty;
+            if l.bracket_depth > 0 { l.bracket_depth -= 1; }
+            l.prev_tok = ']';
+            return ']', GsTok.Empty;
+        },
+        '{' => {
+            l.pos = p + 1;
+            let was_fn_body = l.in_fn_sig_depth == l.brace_depth;
+            if was_fn_body {
+                l.in_fn_sig_depth = -1;
+                l.fn_sig_clause = 0;
+                if l.pending_coro {
+                    l.pending_coro = false;
+                    if l.coro_depth < 0 { l.coro_depth = l.brace_depth; }
+                }
             }
-            l.pos = p + 2; l.prev_tok = SHR; return SHR, GsTok.Empty;
-        }
-        l.pos = p + 1; l.prev_tok = '>'; return '>', GsTok.Empty;
-    }
-
-    if c == '{' {
-        l.pos = p + 1;
-        if l.in_fn_sig_depth == l.brace_depth {
-            l.in_fn_sig_depth = -1;
-            l.fn_sig_clause = 0;
-            if l.pending_coro {
-                l.pending_coro = false;
-                if l.coro_depth < 0 { l.coro_depth = l.brace_depth; }
+            let was_struct_hdr = l.in_struct_hdr;
+            let was_enum_hdr = l.in_enum_hdr;
+            let in_enum_body = l.brace_depth < 64 && ((l.enum_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
+            l.in_struct_hdr = false;
+            l.in_enum_hdr = false;
+            l.in_var_ty = false;
+            l.brace_depth += 1;
+            if l.brace_depth < 64 {
+                let bit = (1 as! u64) << (l.brace_depth as! u64);
+                if was_struct_hdr || in_enum_body { l.struct_body_mask |= bit; }
+                else { l.struct_body_mask &= ~bit; }
+                if was_enum_hdr { l.enum_body_mask |= bit; }
+                else { l.enum_body_mask &= ~bit; }
             }
-        }
-        let was_struct_hdr = l.in_struct_hdr;
-        let was_enum_hdr = l.in_enum_hdr;
-        let in_enum_body = l.brace_depth < 64 && ((l.enum_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
-        l.in_struct_hdr = false;
-        l.in_enum_hdr = false;
-        l.in_var_ty = false;
-        l.brace_depth += 1;
-        if l.brace_depth < 64 {
-            let bit = (1 as! u64) << (l.brace_depth as! u64);
-            if was_struct_hdr || in_enum_body { l.struct_body_mask |= bit; }
-            else { l.struct_body_mask &= ~bit; }
-            if was_enum_hdr { l.enum_body_mask |= bit; }
-            else { l.enum_body_mask &= ~bit; }
-        }
-        if is_fn_val_lbrace(src, scan, p) {
-            l.in_fn_lit_params = true;
-            l.prev_tok = LBRACE_FN;
-            return LBRACE_FN, GsTok.Empty;
-        }
-        l.prev_tok = '{';
-        return '{', GsTok.Empty;
+            if !was_fn_body && !was_struct_hdr && !in_enum_body
+                && l.prev_tok != KW_ELSE && l.prev_tok != KW_LOOP && l.prev_tok != KW_DEFER && l.prev_tok != KW_EXTERN_BLK
+                && is_fn_val_lbrace(src, scan, p) {
+                l.in_fn_lit_params = true;
+                l.prev_tok = LBRACE_FN;
+                return LBRACE_FN, GsTok.Empty;
+            }
+            l.prev_tok = '{';
+            return '{', GsTok.Empty;
+        },
+        '}' => {
+            l.pos = p + 1;
+            if l.brace_depth < 64 {
+                let bit = (1 as! u64) << (l.brace_depth as! u64);
+                l.struct_body_mask &= ~bit;
+                l.enum_body_mask &= ~bit;
+            }
+            if l.brace_depth > 0 { l.brace_depth -= 1; }
+            l.in_fn_lit_params = false;
+            if l.coro_depth >= 0 && l.brace_depth <= l.coro_depth {
+                l.coro_depth = -1;
+            }
+            let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
+            while l.ret_depths.len > 0 && cur_d < l.ret_depths[l.ret_depths.len - 1] {
+                l.ret_depths.pop();
+            }
+            l.prev_tok = '}';
+            return '}', GsTok.Empty;
+        },
+        ':' => {
+            if p + 1 < n && src[p + 1] == ':' {
+                if l.prev_tok != IDENT { l.prev_before_id = l.prev_tok; }
+                l.pos = p + 2; l.prev_tok = COLONCOLON; return COLONCOLON, GsTok.Empty;
+            }
+            l.pos = p + 1; l.prev_tok = ':'; return ':', GsTok.Empty;
+        },
+        '=' => {
+            if p + 1 < n {
+                if src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = EQ; return EQ, GsTok.Empty; }
+                if src[p + 1] == '>' {
+                    l.pos = p + 2; l.in_var_ty = false; l.in_fn_lit_params = false; l.prev_tok = FATARROW; return FATARROW, GsTok.Empty;
+                }
+            }
+            l.pos = p + 1; l.in_var_ty = false; l.prev_tok = '='; return '=', GsTok.Empty;
+        },
+        '"' => {
+            let start = p;
+            let pe = skip_str_lit(src, p) as! u32;
+            l.pos = pe;
+            l.prev_tok = STRLIT;
+            return STRLIT, GsTok.Span { start: start, len: pe - start };
+        },
+        '\'' => {
+            let start = p;
+            p += 1;
+            while p < n && src[p] != '\'' {
+                if src[p] == '\\' && p + 1 < n { p += 2; }
+                else { p += 1; }
+            }
+            if p < n { p += 1; }
+            l.pos = p;
+            l.prev_tok = INTLIT;
+            return INTLIT, GsTok.Span { start: start, len: p - start };
+        },
+        '<' => { return lex_lt(l, p); },
+        '>' => { return lex_gt(l, p); },
+        '!' => {
+            if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = NEQ; return NEQ, GsTok.Empty; }
+            l.prev_bang_after_as = l.prev_tok == KW_AS;
+            l.pos = p + 1; l.prev_tok = '!'; return '!', GsTok.Empty;
+        },
+        '-' => {
+            if p + 1 < n {
+                if src[p + 1] == '>' { l.pos = p + 2; l.prev_tok = ARROW; return ARROW, GsTok.Empty; }
+                if src[p + 1] == '-' { l.pos = p + 2; l.prev_tok = DEC; return DEC, GsTok.Empty; }
+                if src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MINUSEQ; return MINUSEQ, GsTok.Empty; }
+            }
+            l.pos = p + 1; l.prev_tok = '-'; return '-', GsTok.Empty;
+        },
+        '+' => {
+            if p + 1 < n {
+                if src[p + 1] == '+' { l.pos = p + 2; l.prev_tok = INC; return INC, GsTok.Empty; }
+                if src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = PLUSEQ; return PLUSEQ, GsTok.Empty; }
+            }
+            l.pos = p + 1; l.prev_tok = '+'; return '+', GsTok.Empty;
+        },
+        '*' => {
+            if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MULEQ; return MULEQ, GsTok.Empty; }
+            l.pos = p + 1; l.prev_tok = '*'; return '*', GsTok.Empty;
+        },
+        '/' => {
+            if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = DIVEQ; return DIVEQ, GsTok.Empty; }
+            l.pos = p + 1; l.prev_tok = '/'; return '/', GsTok.Empty;
+        },
+        '%' => {
+            if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MODEQ; return MODEQ, GsTok.Empty; }
+            l.pos = p + 1; l.prev_tok = '%'; return '%', GsTok.Empty;
+        },
+        '&' => {
+            if p + 1 < n {
+                if src[p + 1] == '&' { l.pos = p + 2; l.prev_tok = ANDAND; return ANDAND, GsTok.Empty; }
+                if src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = ANDEQ; return ANDEQ, GsTok.Empty; }
+            }
+            l.pos = p + 1; l.prev_tok = '&'; return '&', GsTok.Empty;
+        },
+        '|' => {
+            if p + 1 < n {
+                if src[p + 1] == '|' { l.pos = p + 2; l.prev_tok = OROR; return OROR, GsTok.Empty; }
+                if src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = OREQ; return OREQ, GsTok.Empty; }
+            }
+            l.pos = p + 1; l.prev_tok = '|'; return '|', GsTok.Empty;
+        },
+        '^' => {
+            if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = XOREQ; return XOREQ, GsTok.Empty; }
+            l.pos = p + 1; l.prev_tok = '^'; return '^', GsTok.Empty;
+        },
+        _ => {
+            l.pos = p + 1;
+            l.prev_tok = c;
+            return c, GsTok.Empty;
+        },
     }
-    if c == '}' {
-        l.pos = p + 1;
-        if l.brace_depth < 64 {
-            let bit = (1 as! u64) << (l.brace_depth as! u64);
-            l.struct_body_mask &= ~bit;
-            l.enum_body_mask &= ~bit;
-        }
-        if l.brace_depth > 0 { l.brace_depth -= 1; }
-        l.in_fn_lit_params = false;
-        if l.coro_depth >= 0 && l.brace_depth <= l.coro_depth {
-            l.coro_depth = -1;
-        }
-        let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
-        while l.ret_depths.len > 0 && cur_d < l.ret_depths[l.ret_depths.len - 1] {
-            l.ret_depths.pop();
-        }
-        l.prev_tok = '}';
-        return '}', GsTok.Empty;
-    }
-    if c == '(' {
-        l.pos = p + 1; l.paren_depth += 1; l.prev_tok = '('; return '(', GsTok.Empty;
-    }
-    if c == ')' {
-        l.pos = p + 1;
-        if l.paren_depth > 0 { l.paren_depth -= 1; }
-        if l.in_fn_sig_depth == l.brace_depth && l.paren_depth == 0 { l.fn_sig_saw_rp = true; }
-        l.prev_tok = ')';
-        return ')', GsTok.Empty;
-    }
-    if c == '[' {
-        l.pos = p + 1; l.bracket_depth += 1; l.prev_tok = '['; return '[', GsTok.Empty;
-    }
-    if c == ']' {
-        l.pos = p + 1;
-        if l.bracket_depth > 0 { l.bracket_depth -= 1; }
-        l.prev_tok = ']';
-        return ']', GsTok.Empty;
-    }
-    if c == ';' {
-        l.pos = p + 1;
-        l.in_import = false;
-        l.in_type_alias = false;
-        l.in_struct_hdr = false;
-        l.in_enum_hdr = false;
-        l.in_var_ty = false;
-        l.in_fn_lit_params = false;
-        if l.in_fn_sig_depth == l.brace_depth {
-            l.in_fn_sig_depth = -1;
-            l.fn_sig_clause = 0;
-            l.pending_coro = false;
-        }
-        let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
-        while l.ret_depths.len > 0 && cur_d <= l.ret_depths[l.ret_depths.len - 1] {
-            l.ret_depths.pop();
-        }
-        l.prev_tok = ';';
-        return ';', GsTok.Empty;
-    }
-
-    if c == ':' {
-        if p + 1 < n && src[p + 1] == ':' {
-            if l.prev_tok != IDENT { l.prev_before_id = l.prev_tok; }
-            l.pos = p + 2; l.prev_tok = COLONCOLON; return COLONCOLON, GsTok.Empty;
-        }
-        l.pos = p + 1; l.prev_tok = ':'; return ':', GsTok.Empty;
-    }
-    if c == '.' {
-        if p + 2 < n && src[p + 1] == '=' && src[p + 2] == '=' {
-            l.pos = p + 3; l.prev_tok = DOTEQ; return DOTEQ, GsTok.Empty;
-        }
-        if p + 2 < n && src[p + 1] == '!' && src[p + 2] == '=' {
-            l.pos = p + 3; l.prev_tok = DOTNEQ; return DOTNEQ, GsTok.Empty;
-        }
-        if p + 1 < n && src[p + 1] == '.' {
-            l.pos = p + 2; l.prev_tok = DOTDOT; return DOTDOT, GsTok.Empty;
-        }
-        if p + 1 < n && src[p + 1] == '=' {
-            l.pos = p + 2; l.in_var_ty = false; l.prev_tok = DOTASSIGN; return DOTASSIGN, GsTok.Empty;
-        }
-        l.pos = p + 1; l.prev_tok = '.'; return '.', GsTok.Empty;
-    }
-    if c == '=' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = EQ; return EQ, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '>' {
-            l.pos = p + 2; l.in_var_ty = false; l.in_fn_lit_params = false; l.prev_tok = FATARROW; return FATARROW, GsTok.Empty;
-        }
-        l.pos = p + 1; l.in_var_ty = false; l.prev_tok = '='; return '=', GsTok.Empty;
-    }
-    if c == '!' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = NEQ; return NEQ, GsTok.Empty; }
-        l.prev_bang_after_as = l.prev_tok == KW_AS;
-        l.pos = p + 1; l.prev_tok = '!'; return '!', GsTok.Empty;
-    }
-    if c == '-' {
-        if p + 1 < n && src[p + 1] == '>' { l.pos = p + 2; l.prev_tok = ARROW; return ARROW, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '-' { l.pos = p + 2; l.prev_tok = DEC; return DEC, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MINUSEQ; return MINUSEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '-'; return '-', GsTok.Empty;
-    }
-    if c == '+' {
-        if p + 1 < n && src[p + 1] == '+' { l.pos = p + 2; l.prev_tok = INC; return INC, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = PLUSEQ; return PLUSEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '+'; return '+', GsTok.Empty;
-    }
-    if c == '*' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MULEQ; return MULEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '*'; return '*', GsTok.Empty;
-    }
-    if c == '/' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = DIVEQ; return DIVEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '/'; return '/', GsTok.Empty;
-    }
-    if c == '%' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = MODEQ; return MODEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '%'; return '%', GsTok.Empty;
-    }
-    if c == '&' {
-        if p + 1 < n && src[p + 1] == '&' { l.pos = p + 2; l.prev_tok = ANDAND; return ANDAND, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = ANDEQ; return ANDEQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '&'; return '&', GsTok.Empty;
-    }
-    if c == '|' {
-        if p + 1 < n && src[p + 1] == '|' { l.pos = p + 2; l.prev_tok = OROR; return OROR, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = OREQ; return OREQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '|'; return '|', GsTok.Empty;
-    }
-    if c == '^' {
-        if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = XOREQ; return XOREQ, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '^'; return '^', GsTok.Empty;
-    }
-
-    l.pos = p + 1;
-    l.prev_tok = c;
-    return c, GsTok.Empty;
 }
 
 fn error(l: GooseLex&, msg: const u8[:]) {
@@ -2417,10 +2587,18 @@ fn error(l: GooseLex&, msg: const u8[:]) {
 }
 
 fn parse_goose(src: const u8[:], ctx: GooseAst&) -> bool, u8[..128] {
+    let pos0: i64 = if src.len >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF { 3 } else { 0 };
+    if src.len < 65536 {
+        let empty: const u8[:] = "";
+        var l = GooseLex { src: src, scan: empty, pos: pos0, .. };
+        let rc = gs_parse(l, ctx);
+        if rc != 0 || l.has_err { return false, l.err_msg; }
+        return true, l.err_msg;
+    }
     var scan: u8[>..] = [];
     scan.resize(src.len, 0);
     gs_scan_build(src, scan);
-    var l = GooseLex { src: src, scan: scan, .. };
+    var l = GooseLex { src: src, scan: scan, pos: pos0, .. };
     let rc = gs_parse(l, ctx);
     if rc != 0 || l.has_err {
         return false, l.err_msg;
@@ -2430,7 +2608,8 @@ fn parse_goose(src: const u8[:], ctx: GooseAst&) -> bool, u8[..128] {
 
 fn parse_goose_noscan(src: const u8[:], ctx: GooseAst&) -> bool, u8[..128] {
     let empty: const u8[:] = "";
-    var l = GooseLex { src: src, scan: empty, .. };
+    let pos0: i64 = if src.len >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF { 3 } else { 0 };
+    var l = GooseLex { src: src, scan: empty, pos: pos0, .. };
     let rc = gs_parse(l, ctx);
     if rc != 0 || l.has_err {
         return false, l.err_msg;

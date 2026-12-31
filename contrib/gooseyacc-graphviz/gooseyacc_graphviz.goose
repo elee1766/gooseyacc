@@ -127,56 +127,56 @@ enum GvSym {
 inline fn gv_as_Span(s: GvSym) -> GvSym.Span {
     match s {
         Span v => v,
-        _ => abort("gv: expected GvSym.Span"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_Flag(s: GvSym) -> GvSym.Flag {
     match s {
         Flag v => v,
-        _ => abort("gv: expected GvSym.Flag"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_GKind(s: GvSym) -> GvSym.GKind {
     match s {
         GKind v => v,
-        _ => abort("gv: expected GvSym.GKind"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_Target(s: GvSym) -> GvSym.Target {
     match s {
         Target v => v,
-        _ => abort("gv: expected GvSym.Target"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_Op(s: GvSym) -> GvSym.Op {
     match s {
         Op v => v,
-        _ => abort("gv: expected GvSym.Op"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_Node(s: GvSym) -> GvSym.Node {
     match s {
         Node v => v,
-        _ => abort("gv: expected GvSym.Node"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_OptNode(s: GvSym) -> GvSym.OptNode {
     match s {
         OptNode v => v,
-        _ => abort("gv: expected GvSym.OptNode"),
+        _ => abort("gv"),
     }
 }
 
 inline fn gv_as_AttrPair(s: GvSym) -> GvSym.AttrPair {
     match s {
         AttrPair v => v,
-        _ => abort("gv: expected GvSym.AttrPair"),
+        _ => abort("gv"),
     }
 }
 
@@ -533,125 +533,293 @@ fn parse_dot(src: const u8[:], doc: DotDoc&) -> bool, u8[>..] {
     }
     return true, str("");
 }
-
-const gv_exca: i8[8] = [
-    -1, 1,
-    1, -1,
-    -2, 4,
-    0, 0,
-];
-let GV_EXCA_CAP = 8;
-
 let GV_PRIVATE = 57344;
 
-let GV_LAST = 143;
-
-const gv_pact: i16[128] = [
-    55, 55, -32768, 51, -32768, -32768, 135, -32768, -32768, 35,
-    -32768, -32768, -32768, -32768, 20, -32768, -32768, 62, 102, -32768,
-    -32768, -32768, -32768, -32768, -2, 50, 27, 12, -32768, 122,
-    -32768, -32768, -32768, 135, 135, -32768, 50, 12, 118, -32768,
-    -32768, -32768, 135, 50, 12, 86, -32768, 24, -32768, 2,
-    -32768, 118, -32768, -32768, -32768, -32768, -8, 7, 135, 9,
-    16, -32768, -32768, 70, -32768, 135, -32768, -32768, 9, -32768,
-    -32768, -32768, 135, -32768, 8, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-];
-
-const gv_act: i8[256] = [
-    24, 69, 18, 59, 53, 26, 25, 10, 39, 37,
-    35, 38, 11, 12, 15, 13, 34, 30, 33, 31,
-    32, 29, 34, 36, 28, 78, 65, 22, 70, 67,
-    47, 45, 71, 42, 48, 49, 72, 44, 17, 56,
-    64, 40, 41, 60, 55, 54, 52, 50, 51, 63,
-    43, 16, 56, 52, 61, 51, 66, 55, 54, 60,
-    7, 8, 68, 4, 40, 41, 75, 74, 19, 1,
-    76, 42, 58, 77, 11, 12, 15, 13, 2, 30,
-    5, 31, 32, 29, 57, 9, 28, 73, 23, 22,
-    11, 12, 15, 13, 21, 30, 14, 31, 32, 29,
-    27, 6, 28, 62, 3, 22, 11, 12, 15, 13,
-    0, 30, 0, 31, 32, 29, 0, 0, 28, 20,
-    0, 22, 11, 12, 15, 13, 11, 12, 15, 13,
-    0, 29, 0, 0, 28, 0, 0, 0, 46, 11,
-    12, 15, 13, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0,
-];
-
-const gv_pgo: i8[32] = [
-    0, 104, 101, 100, 11, 78, 0, 96, 94, 88,
-    6, 23, 4, 5, 85, 2, 10, 9, 8, 84,
-    72, 3, 69, 1, 0, 0, 0, 0, 0, 0,
-    0, 0,
-];
-let GV_STATE_CAP = 128;
-let GV_ACT_CAP = 256;
-let GV_PGO_CAP = 32;
-
-const gv_r1: i8[64] = [
-    0, 22, 22, 5, 1, 1, 2, 2, 14, 14,
-    6, 6, 6, 6, 7, 7, 15, 15, 15, 8,
-    8, 8, 8, 8, 8, 9, 3, 3, 3, 16,
-    16, 17, 17, 18, 19, 19, 20, 20, 21, 21,
-    23, 23, 23, 10, 10, 10, 11, 11, 4, 4,
-    12, 12, 13, 13, 13, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,
-];
-let GV_PROD_CAP = 64;
-
-const gv_r2: i8[64] = [
-    0, 1, 2, 6, 0, 1, 1, 1, 0, 1,
-    1, 1, 1, 1, 1, 3, 0, 2, 2, 1,
-    3, 2, 3, 1, 3, 2, 1, 1, 1, 0,
-    1, 1, 2, 3, 0, 1, 2, 3, 3, 1,
-    0, 1, 1, 1, 3, 5, 2, 3, 1, 1,
-    1, 1, 3, 4, 5, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,
-];
-
-const gv_chk: i16[128] = [
-    -32768, -22, -5, -1, 8, -5, -2, 9, 10, -14,
-    -6, 4, 5, 7, -7, 6, 16, 18, -15, 6,
-    17, -8, 19, -9, -6, -10, -13, -3, 16, 13,
-    9, 11, 12, 20, 24, -16, -11, -17, -4, -18,
-    14, 15, 21, -11, -17, -15, 16, -6, -6, -6,
-    -16, -4, -18, -12, -10, -13, -6, -19, -20, -21,
-    -6, -16, 17, -15, 16, 24, -12, 22, -21, -23,
-    19, 23, 20, 17, -15, -6, -23, -6, 17, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-];
-
-const gv_def: i8[128] = [
-    4, -2, 1, 0, 5, 2, 8, 6, 7, 0,
-    9, 10, 11, 12, 13, 14, 16, 0, 0, 15,
-    3, 17, 18, 19, 43, 29, 23, 0, 16, 0,
-    26, 27, 28, 0, 0, 21, 29, 30, 0, 31,
-    48, 49, 34, 29, 25, 0, 16, 0, 20, 44,
-    22, 0, 32, 46, 50, 51, 43, 0, 35, 40,
-    39, 24, 52, 0, 16, 0, 47, 33, 40, 36,
-    41, 42, 0, 53, 0, 45, 37, 38, 54, 0,
+const gv_act_row: i16[128] = [
+    0, 25, -1, 50, -5, -2, 75, -6, -7, 100,
+    -9, -10, -11, -12, 125, -14, -16, 150, 175, -15,
+    -3, -17, -18, -19, 200, 225, 250, 275, -16, 300,
+    -26, -27, -28, 325, 325, -21, 225, 350, 375, -31,
+    -48, -49, 400, 225, 425, 450, -16, 475, -20, 500,
+    -22, 375, -32, -46, -50, -51, 525, 550, 575, 600,
+    625, -24, -52, 650, -16, 325, -47, -33, 600, -36,
+    -41, -42, 325, -53, 675, -45, -37, -38, -54, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+const gv_dact: i16[1024] = [
+    -4, -4, -4, -4, -4, -4, -4, -4, 5, -4, -4, -4,
+    -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4,
+    -4, -4, 32767, -4, -4, -4, -4, -4, -4, 5, -4, -4,
+    -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4,
+    -4, -4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8,
+    9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, -8, -8, -8, -8, 12, 13, 16, 14, -8,
+    -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8,
+    -8, -8, -8, -8, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0,
+    0, 0, 0, 0, 0, -13, -13, -13, -13, -13, -13, -13,
+    -13, -13, -13, -13, -13, -13, -13, -13, -13, -13, -13, 18,
+    -13, -13, -13, -13, -13, -13, 0, 0, 0, 0, 0, 0,
+    20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12,
+    13, 16, 14, 0, 31, 0, 32, 33, 30, 0, 0, 29,
+    21, 0, 23, 0, 0, 0, 0, 0, -43, -43, -43, -43,
+    -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43,
+    -43, -43, -43, -43, 34, -43, -43, -43, 35, -29, -29, -29,
+    -29, -29, -29, -29, -29, -29, -29, -29, -29, -29, -29, 41,
+    42, -29, -29, -29, -29, -29, 43, -29, -29, -29, -23, -23,
+    -23, -23, -23, -23, -23, -23, -23, -23, -23, -23, -23, -23,
+    41, 42, -23, -23, -23, -23, -23, -23, -23, -23, -23, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 43, 0, 0, 0,
+    0, 0, 0, 0, 12, 13, 16, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 47, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 12, 13, 16, 14, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, -30, -30, -30, -30, -30, -30, -30, -30, -30, -30,
+    -30, -30, -30, -30, -30, -30, -30, -30, -30, -30, -30, 43,
+    -30, -30, -30, 0, 0, 0, 0, 12, 13, 16, 14, 0,
+    0, 0, 0, 0, 30, 0, 0, 29, 0, 0, 0, 0,
+    0, 0, 0, 0, -34, -34, -34, -34, 12, 13, 16, 14,
+    -34, -34, -34, -34, -34, -34, -34, -34, -34, -34, -34, -34,
+    -34, -34, -34, -34, -34, -25, -25, -25, -25, -25, -25, -25,
+    -25, -25, -25, -25, -25, -25, -25, -25, -25, -25, -25, -25,
+    -25, -25, 43, -25, -25, -25, 0, 0, 0, 0, 12, 13,
+    16, 14, 0, 31, 0, 32, 33, 30, 0, 0, 29, 63,
+    0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65,
+    0, 0, 0, 0, 0, 0, 0, 0, -44, -44, -44, -44,
+    -44, -44, -44, -44, -44, -44, -44, -44, -44, -44, -44, -44,
+    -44, -44, -44, -44, -44, -44, -44, -44, 66, -43, -43, -43,
+    -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43, -43,
+    -43, -43, -43, -43, -43, -43, -43, -43, -43, 35, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 68, 0, 0, -35,
+    -35, -35, -35, 12, 13, 16, 14, -35, -35, -35, -35, -35,
+    -35, -35, -35, -35, -35, -35, -35, -35, -35, -35, -35, -35,
+    -40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40,
+    -40, -40, -40, -40, -40, -40, -40, 71, -40, -40, -40, 72,
+    -40, -39, -39, -39, -39, -39, -39, -39, -39, -39, -39, -39,
+    -39, -39, -39, -39, -39, -39, -39, -39, -39, 73, -39, -39,
+    -39, -39, 0, 0, 0, 0, 12, 13, 16, 14, 0, 31,
+    0, 32, 33, 30, 0, 0, 29, 74, 0, 23, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 12, 13, 16, 14, 0,
+    31, 0, 32, 33, 30, 0, 0, 29, 79, 0, 23, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
+];
+
+const gv_dgoto_row: u16[128] = [
+    0, 24, 48, 72, 48, 48, 96, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 120, 48, 144, 48,
+    48, 48, 48, 48, 48, 168, 192, 216, 240, 264,
+    48, 48, 48, 288, 312, 48, 336, 360, 384, 48,
+    48, 48, 408, 432, 360, 144, 456, 48, 48, 48,
+    48, 480, 48, 48, 48, 48, 48, 48, 504, 528,
+    48, 48, 48, 144, 552, 576, 48, 48, 600, 48,
+    48, 48, 624, 48, 144, 48, 48, 48, 48, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+const gv_dgoto: u8[1024] = [
+    0, 3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+    0, 3, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 10, 14, 0, 0, 0, 0,
+    0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 27, 0, 0, 24, 14, 21, 23, 25, 0,
+    0, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 38, 0, 0, 0, 0, 0, 0, 36,
+    0, 0, 0, 0, 35, 37, 39, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 38, 0, 0, 0, 0, 0, 0, 43,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 44, 39, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 47, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 48, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 49, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 51, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 50, 37, 39, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 52, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 56, 14, 0, 0, 54, 0,
+    53, 55, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 60, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 57, 58, 59, 0, 0,
+    0, 0, 0, 0, 51, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 61, 37, 39, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 63, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 56, 14, 0, 0, 54, 0,
+    66, 55, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 60, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 68, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 69,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 75, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76,
+    0, 0, 0, 0, 0, 0, 77, 14, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
+];
+let GV_STATE_CAP = 128;
+let GV_DACT_CAP = 1024;
+let GV_DGOTO_CAP = 1024;
+
+const gv_prod: u32[64] = [
+    0, 5633, 5634, 16778502, 16777472, 16777473, 16777729, 16777729,
+    16780800, 16780801, 16778753, 16778753, 16778753, 1537, 16779009, 16779011,
+    16781056, 16781058, 3842, 2049, 16779267, 16779266, 16779267, 2049,
+    16779267, 16779522, 16777985, 16777985, 16777985, 16781312, 4097, 4353,
+    16781570, 16781827, 16782080, 4865, 16782338, 16782339, 16782595, 16782593,
+    5888, 5889, 5889, 16779777, 16779779, 16779781, 16780034, 16780035,
+    16778241, 16778241, 3073, 3073, 16780547, 16780548, 16780549, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+];
+let GV_PROD_CAP = 64;
+
+const gv_unit_lhs: u8[128] = [
+    0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 23, 23, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+enum GvAct {
+    None,
+    A1,
+    A2,
+    A3,
+    A4,
+    A5,
+    A6,
+    A7,
+    A8,
+    A9,
+    A10,
+    A11,
+    A12,
+    A13,
+    A14,
+    A15,
+    A16,
+    A17,
+    A18,
+    A19,
+    A20,
+    A21,
+    A22,
+    A23,
+    A24,
+    A25,
+    A26,
+    A27,
+    A28,
+    A29,
+    A30,
+    A31,
+    A32,
+    A33,
+    A34,
+    A35,
+    A36,
+}
+
+const gv_act_kind: GvAct[64] = [
+    GvAct.None, GvAct.None, GvAct.None, GvAct.A1, GvAct.A2, GvAct.A3, GvAct.A4, GvAct.A5,
+    GvAct.A6, GvAct.A7, GvAct.A8, GvAct.A9, GvAct.A10, GvAct.None, GvAct.A11, GvAct.A12,
+    GvAct.A6, GvAct.A13, GvAct.None, GvAct.None, GvAct.A14, GvAct.A15, GvAct.A16, GvAct.None,
+    GvAct.A16, GvAct.A17, GvAct.A18, GvAct.A19, GvAct.A20, GvAct.A6, GvAct.None, GvAct.None,
+    GvAct.A21, GvAct.A22, GvAct.A6, GvAct.None, GvAct.A23, GvAct.A24, GvAct.A25, GvAct.A26,
+    GvAct.None, GvAct.None, GvAct.None, GvAct.A27, GvAct.A28, GvAct.A29, GvAct.A30, GvAct.A31,
+    GvAct.A32, GvAct.A33, GvAct.None, GvAct.None, GvAct.A34, GvAct.A35, GvAct.A36, GvAct.None,
+    GvAct.None, GvAct.None, GvAct.None, GvAct.None, GvAct.None, GvAct.None, GvAct.None, GvAct.None,
 ];
 
 const gv_tok1: i8[126] = [
@@ -690,12 +858,11 @@ struct GvErrorMessage {
 const gv_error_messages: GvErrorMessage[0] = [
 ];
 
-// parser for gooseyacc output
+// parser for gooseyacc output (row-deduplicated direct action & goto tables)
 
 const GV_DEBUG = false;
 let gv_error_verbose = true;
 
-let GV_FLAG = -32768;
 let GV_TOK_START = 4;
 
 fn gv_tokname(c: i32) -> u8[>..] {
@@ -728,41 +895,18 @@ fn gv_error_message(state: i32, lookahead: i32) -> u8[>..] {
 
     var expected: i32[..4] = [];
 
-    // Look for shiftable tokens.
-    let base: i32 = gv_pact[state % GV_STATE_CAP];
-    var tok: i32 = GV_TOK_START;
-    while tok - 1 < gv_toknames.len {
-        let n: i32 = base + tok;
-        if n >= 0 && n < GV_LAST {
-            let act_s: i32 = gv_act[n % GV_ACT_CAP];
-            if gv_chk[act_s % GV_STATE_CAP] == tok {
+    let ro: i32 = gv_act_row[(state as! u32) % GV_STATE_CAP];
+    if ro >= 0 {
+        var tok: u32 = GV_TOK_START;
+        while tok - 1 < gv_toknames.len {
+            let act: i32 = gv_dact[((ro as! u32) + tok) % GV_DACT_CAP];
+            if act != 0 && act != 32767 {
                 if expected.len == expected.cap {
                     return res;
                 }
-                expected.push(tok);
+                expected.push(tok as! i32);
             }
-        }
-        tok += 1;
-    }
-
-    if gv_def[state % GV_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while gv_exca[i % GV_EXCA_CAP] != -1 || gv_exca[(i + 1) % GV_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
-        while gv_exca[i % GV_EXCA_CAP] >= 0 {
-            let etok: i32 = gv_exca[i % GV_EXCA_CAP];
-            if etok >= GV_TOK_START && gv_exca[(i + 1) % GV_EXCA_CAP] != 0 {
-                if expected.len == expected.cap {
-                    return res;
-                }
-                expected.push(etok);
-            }
-            i += 2;
-        }
-        if gv_exca[(i + 1) % GV_EXCA_CAP] != 0 {
-            return res;
+            tok += 1;
         }
     }
 
@@ -785,7 +929,7 @@ inline fn gv_lex1<L>(lex: L&) -> i32, i32, GvTok {
         tok = gv_tok1[ch];
     } else if ch <= 0 {
         tok = gv_tok1[0];
-    } else {
+    } else if gv_tok3.len > 1 {
         var i: u32 = 0;
         loop {
             let i1: u32 = i + 1;
@@ -819,55 +963,47 @@ fn gv_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     gv_vals.push(GvSym.Empty);
 
     loop {
-        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
-        let gv_sidx = gv_state % GV_STATE_CAP;
-        var gv_n: i32 = gv_pact[gv_sidx];
-        if gv_n > GV_FLAG {
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let gv_ro: i32 = gv_act_row[gv_state % GV_STATE_CAP];
+        var gv_n: i32 = 0;
+        if gv_ro < 0 {
+            gv_n = -gv_ro;
+        } else {
             if gv_char < 0 {
                 gv_char, gv_token, gv_lval = gv_lex1(lex);
             }
-            gv_n += gv_token;
-            if gv_n >= 0 && gv_n < GV_LAST {
-                let gv_act_s: u32 = (gv_act[gv_n % GV_ACT_CAP] as! u32);
-                if gv_chk[gv_act_s % GV_STATE_CAP] == gv_token {
-                    gv_char = -1;
-                    gv_token = -1;
-                    gv_state = gv_act_s;
-                    if gv_errflag > 0 {
-                        gv_errflag -= 1;
+            let gv_a: i32 = gv_dact[((gv_ro as! u32) + (gv_token as! u32)) % GV_DACT_CAP];
+            if gv_a > 0 {
+                if gv_a == 32767 {
+                    return 0;
+                }
+                gv_char = -1;
+                gv_token = -1;
+                var gv_ns: u32 = (gv_a - 1) as! u32;
+                let gv_ul0: u32 = gv_unit_lhs[gv_ns % GV_STATE_CAP];
+                if gv_ul0 != 0 {
+                    let gv_gr: u32 = gv_dgoto_row[gv_state % GV_STATE_CAP];
+                    gv_ns = gv_dgoto[(gv_gr + gv_ul0) % GV_DGOTO_CAP];
+                    loop {
+                        let gv_ul: u32 = gv_unit_lhs[gv_ns % GV_STATE_CAP];
+                        if gv_ul == 0 { break; }
+                        gv_ns = gv_dgoto[(gv_gr + gv_ul) % GV_DGOTO_CAP];
                     }
-                    gv_states.push(gv_state as! u16);                    gv_vals.push(match gv_lval {
+                }
+                gv_state = gv_ns;
+                if gv_errflag > 0 {
+                    gv_errflag -= 1;
+                }
+                gv_states.push(gv_state as! u16);                    gv_vals.push(match gv_lval {
                         Empty => GvSym.Empty,
                         Span v => GvSym.Span { start: v.start, len: v.len },
-                    });                    continue;
+                    });                let gv_ro2: i32 = gv_act_row[gv_state % GV_STATE_CAP];
+                if gv_ro2 >= 0 {
+                    continue;
                 }
-            }
-        }
-
-        // default state action
-        gv_n = gv_def[gv_sidx];
-        if gv_n == -2 {
-            if gv_char < 0 {
-                gv_char, gv_token, gv_lval = gv_lex1(lex);
-            }
-            var gv_xi: u32 = 0;
-            loop {
-                if gv_exca[gv_xi % GV_EXCA_CAP] == -1 && gv_exca[(gv_xi + 1) % GV_EXCA_CAP] == (gv_state as! i32) {
-                    break;
-                }
-                gv_xi += 2;
-            }
-            gv_xi += 2;
-            loop {
-                gv_n = gv_exca[gv_xi % GV_EXCA_CAP];
-                if gv_n < 0 || gv_n == gv_token {
-                    break;
-                }
-                gv_xi += 2;
-            }
-            gv_n = gv_exca[(gv_xi + 1) % GV_EXCA_CAP];
-            if gv_n < 0 {
-                return 0;
+                gv_n = -gv_ro2;
+            } else {
+                gv_n = -gv_a;
             }
         }
 
@@ -881,11 +1017,11 @@ fn gv_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 var gv_recovered = false;
                 while gv_states.len > 0 {
                     let gv_top_s: u32 = gv_states[gv_states.len - 1];
-                    let gv_en: i32 = gv_pact[gv_top_s % GV_STATE_CAP] + GV_ERR_CODE;
-                    if gv_en >= 0 && gv_en < GV_LAST {
-                        let gv_es: u32 = (gv_act[gv_en % GV_ACT_CAP] as! u32);
-                        if gv_chk[gv_es % GV_STATE_CAP] == GV_ERR_CODE {
-                            gv_state = gv_es;
+                    let gv_ero: i32 = gv_act_row[gv_top_s % GV_STATE_CAP];
+                    if gv_ero >= 0 {
+                        let gv_ea: i32 = gv_dact[((gv_ero as! u32) + (GV_ERR_CODE as! u32)) % GV_DACT_CAP];
+                        if gv_ea > 0 && gv_ea != 32767 {
+                            gv_state = (gv_ea - 1) as! u32;
                             gv_states.push(gv_state as! u16);
                             gv_vals.push(gv_val);
                             gv_recovered = true;
@@ -910,18 +1046,20 @@ fn gv_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
 
         // reduction by production gv_n
-        let gv_nt: i32 = gv_n;
-        let gv_ridx = (gv_nt as! u32) % GV_PROD_CAP;
-        let gv_rhs_len: i64 = gv_r2[gv_ridx];
-        let gv_base: i64 = gv_vals.len - gv_rhs_len - 1;
-        assert(gv_base >= 0 && gv_base < gv_states.len && gv_base < gv_vals.len);
-        var gv_set_val = true;
-        {
+        let gv_ridx: u32 = (gv_n as! u32) % GV_PROD_CAP;
+        let gv_p: u32 = gv_prod[gv_ridx];
+        let gv_rhs_len: u32 = gv_p & 255;
+        let gv_base: u32 = (gv_vals.len as! u32) - gv_rhs_len - 1;
+        assert(gv_base < gv_states.len && gv_base < gv_vals.len);
+        var gv_set_val = false;
+        if (gv_p & 0x1000000) != 0 {
+            gv_set_val = true;
             let gv_v = gv_vals[gv_base..];
+            let gv_actk = gv_act_kind[gv_ridx];
 
-        match gv_nt {
+        match gv_actk {
 
-        3 => { assert(gv_v.len > 5);
+        A1 => { assert(gv_v.len > 5);
                 let g = ctx.nodes.push(DotNode.Graph {
                     strict: gv_as_Flag(gv_v[1]).b,
                     kind:   gv_as_GKind(gv_v[2]).k,
@@ -931,122 +1069,118 @@ fn gv_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 ctx.roots.push(g);
                 gv_val = GvSym.Node { r: g };
             },
-        4 => { gv_val = GvSym.Flag { b: false }; },
-        5 => { gv_val = GvSym.Flag { b: true }; },
-        6 => { ctx.kind = GraphKind.Graph; gv_val = GvSym.GKind { k: GraphKind.Graph }; },
-        7 => { ctx.kind = GraphKind.Digraph; gv_val = GvSym.GKind { k: GraphKind.Digraph }; },
-        8 => { gv_val = GvSym.OptNode { r: null }; },
-        9 => { assert(gv_v.len > 1); gv_val = GvSym.OptNode { r: gv_as_Node(gv_v[1]).r }; },
-        10 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Ident, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
-        11 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Numeral, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
-        12 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Html, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
-        13 => { assert(gv_v.len > 1); gv_val = gv_as_Node(gv_v[1]); },
-        14 => { assert(gv_v.len > 1);
+        A2 => { gv_val = GvSym.Flag { b: false }; },
+        A3 => { gv_val = GvSym.Flag { b: true }; },
+        A4 => { ctx.kind = GraphKind.Graph; gv_val = GvSym.GKind { k: GraphKind.Graph }; },
+        A5 => { ctx.kind = GraphKind.Digraph; gv_val = GvSym.GKind { k: GraphKind.Digraph }; },
+        A6 => { gv_val = GvSym.OptNode { r: null }; },
+        A7 => { assert(gv_v.len > 1); gv_val = GvSym.OptNode { r: gv_as_Node(gv_v[1]).r }; },
+        A8 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Ident, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
+        A9 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Numeral, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
+        A10 => { assert(gv_v.len > 1); gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Html, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) }; },
+        A11 => { assert(gv_v.len > 1);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Id { kind: IdKind.Quoted, start: gv_as_Span(gv_v[1]).start, len: gv_as_Span(gv_v[1]).len }) };
             },
-        15 => { assert(gv_v.len > 3);
+        A12 => { assert(gv_v.len > 3);
                 let rhs = ctx.nodes.push(DotNode.Id { kind: IdKind.Quoted, start: gv_as_Span(gv_v[3]).start, len: gv_as_Span(gv_v[3]).len });
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Concat { lhs: gv_as_Node(gv_v[1]).r, rhs: rhs }) };
             },
-        16 => { gv_val = GvSym.OptNode { r: null }; },
-        17 => { assert(gv_v.len > 2); gv_val = GvSym.OptNode { r: ctx.nodes.push(DotNode.StmtList { stmt: gv_as_Node(gv_v[2]).r, next: gv_as_OptNode(gv_v[1]).r }) }; },
-        18 => { assert(gv_v.len > 1); gv_val = gv_as_OptNode(gv_v[1]); },
-        19 => { assert(gv_v.len > 1); gv_val = gv_as_Node(gv_v[1]); },
-        20 => { assert(gv_v.len > 3);
+        A13 => { assert(gv_v.len > 2); gv_val = GvSym.OptNode { r: ctx.nodes.push(DotNode.StmtList { stmt: gv_as_Node(gv_v[2]).r, next: gv_as_OptNode(gv_v[1]).r }) }; },
+        A14 => { assert(gv_v.len > 3);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.GraphAttr { key: gv_as_Node(gv_v[1]).r, val: gv_as_Node(gv_v[3]).r }) };
             },
-        21 => { assert(gv_v.len > 2);
+        A15 => { assert(gv_v.len > 2);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.NodeStmt { node: gv_as_Node(gv_v[1]).r, attrs: gv_as_OptNode(gv_v[2]).r }) };
             },
-        22 => { assert(gv_v.len > 3);
+        A16 => { assert(gv_v.len > 3);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.EdgeStmt { src: gv_as_Node(gv_v[1]).r, hops: gv_as_Node(gv_v[2]).r, attrs: gv_as_OptNode(gv_v[3]).r }) };
             },
-        23 => { assert(gv_v.len > 1); gv_val = gv_as_Node(gv_v[1]); },
-        24 => { assert(gv_v.len > 3);
-                gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.EdgeStmt { src: gv_as_Node(gv_v[1]).r, hops: gv_as_Node(gv_v[2]).r, attrs: gv_as_OptNode(gv_v[3]).r }) };
-            },
-        25 => { assert(gv_v.len > 2);
+        A17 => { assert(gv_v.len > 2);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.AttrStmt { target: gv_as_Target(gv_v[1]).t, attrs: gv_as_OptNode(gv_v[2]).r }) };
             },
-        26 => { gv_val = GvSym.Target { t: AttrTarget.Graph }; },
-        27 => { gv_val = GvSym.Target { t: AttrTarget.Node }; },
-        28 => { gv_val = GvSym.Target { t: AttrTarget.Edge }; },
-        29 => { gv_val = GvSym.OptNode { r: null }; },
-        30 => { assert(gv_v.len > 1); gv_val = gv_as_OptNode(gv_v[1]); },
-        31 => { assert(gv_v.len > 1); gv_val = gv_as_OptNode(gv_v[1]); },
-        32 => { assert(gv_v.len > 2); gv_val = if gv_as_OptNode(gv_v[2]).r { gv_as_OptNode(gv_v[2]) } else { gv_as_OptNode(gv_v[1]) }; },
-        33 => { assert(gv_v.len > 2); gv_val = gv_as_OptNode(gv_v[2]); },
-        34 => { gv_val = GvSym.OptNode { r: null }; },
-        35 => { assert(gv_v.len > 1); gv_val = gv_as_OptNode(gv_v[1]); },
-        36 => { assert(gv_v.len > 1);
+        A18 => { gv_val = GvSym.Target { t: AttrTarget.Graph }; },
+        A19 => { gv_val = GvSym.Target { t: AttrTarget.Node }; },
+        A20 => { gv_val = GvSym.Target { t: AttrTarget.Edge }; },
+        A21 => { assert(gv_v.len > 2); gv_val = if gv_as_OptNode(gv_v[2]).r { gv_as_OptNode(gv_v[2]) } else { gv_as_OptNode(gv_v[1]) }; },
+        A22 => { assert(gv_v.len > 2); gv_val = gv_as_OptNode(gv_v[2]); },
+        A23 => { assert(gv_v.len > 1);
                 gv_val = GvSym.OptNode { r: ctx.nodes.push(DotNode.Attr { key: gv_as_AttrPair(gv_v[1]).k, val: gv_as_AttrPair(gv_v[1]).v, next: null }) };
             },
-        37 => { assert(gv_v.len > 2);
+        A24 => { assert(gv_v.len > 2);
                 gv_val = GvSym.OptNode { r: ctx.nodes.push(DotNode.Attr { key: gv_as_AttrPair(gv_v[2]).k, val: gv_as_AttrPair(gv_v[2]).v, next: gv_as_OptNode(gv_v[1]).r }) };
             },
-        38 => { assert(gv_v.len > 3); gv_val = GvSym.AttrPair { k: gv_as_Node(gv_v[1]).r, v: gv_as_Node(gv_v[3]).r }; },
-        39 => { assert(gv_v.len > 1); gv_val = GvSym.AttrPair { k: gv_as_Node(gv_v[1]).r, v: null }; },
-        43 => { assert(gv_v.len > 1);
+        A25 => { assert(gv_v.len > 3); gv_val = GvSym.AttrPair { k: gv_as_Node(gv_v[1]).r, v: gv_as_Node(gv_v[3]).r }; },
+        A26 => { assert(gv_v.len > 1); gv_val = GvSym.AttrPair { k: gv_as_Node(gv_v[1]).r, v: null }; },
+        A27 => { assert(gv_v.len > 1);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.NodeId { id: gv_as_Node(gv_v[1]).r, port: null }) };
             },
-        44 => { assert(gv_v.len > 3);
+        A28 => { assert(gv_v.len > 3);
                 let p = ctx.nodes.push(DotNode.Port { port: gv_as_Node(gv_v[3]).r, compass: null });
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.NodeId { id: gv_as_Node(gv_v[1]).r, port: p }) };
             },
-        45 => { assert(gv_v.len > 5);
+        A29 => { assert(gv_v.len > 5);
                 let p = ctx.nodes.push(DotNode.Port { port: gv_as_Node(gv_v[3]).r, compass: gv_as_Node(gv_v[5]).r });
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.NodeId { id: gv_as_Node(gv_v[1]).r, port: p }) };
             },
-        46 => { assert(gv_v.len > 2);
+        A30 => { assert(gv_v.len > 2);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.EdgeHop { op: gv_as_Op(gv_v[1]).op, target: gv_as_Node(gv_v[2]).r, next: null }) };
             },
-        47 => { assert(gv_v.len > 3);
+        A31 => { assert(gv_v.len > 3);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.EdgeHop { op: gv_as_Op(gv_v[2]).op, target: gv_as_Node(gv_v[3]).r, next: gv_as_Node(gv_v[1]).r }) };
             },
-        48 => {
+        A32 => {
                 if ctx.kind == GraphKind.Graph {
                     dot_fail(ctx, "syntax error: directed edge '->' is not allowed in undirected 'graph'");
                 }
                 gv_val = GvSym.Op { op: EdgeOp.Directed };
             },
-        49 => {
+        A33 => {
                 if ctx.kind == GraphKind.Digraph {
                     dot_fail(ctx, "syntax error: undirected edge '--' is not allowed in directed 'digraph'");
                 }
                 gv_val = GvSym.Op { op: EdgeOp.Undirected };
             },
-        50 => { assert(gv_v.len > 1); gv_val = gv_as_Node(gv_v[1]); },
-        51 => { assert(gv_v.len > 1); gv_val = gv_as_Node(gv_v[1]); },
-        52 => { assert(gv_v.len > 2);
+        A34 => { assert(gv_v.len > 2);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Subgraph { id: null, stmts: gv_as_OptNode(gv_v[2]).r }) };
             },
-        53 => { assert(gv_v.len > 3);
+        A35 => { assert(gv_v.len > 3);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Subgraph { id: null, stmts: gv_as_OptNode(gv_v[3]).r }) };
             },
-        54 => { assert(gv_v.len > 4);
+        A36 => { assert(gv_v.len > 4);
                 gv_val = GvSym.Node { r: ctx.nodes.push(DotNode.Subgraph { id: gv_as_Node(gv_v[2]).r, stmts: gv_as_OptNode(gv_v[4]).r }) };
             },
-        _ => { if gv_rhs_len == 0 { gv_val = GvSym.Empty; } else { gv_set_val = false; } },
+        _ => {},
     }
+        } else if gv_rhs_len == 0 {
+            gv_val = GvSym.Empty;
+            gv_set_val = true;
         }
 
-        // consult goto table (check-free .rodata loads via power-of-2 mask)
-        let gv_lhs: u32 = (gv_r1[gv_ridx] as! u32);
-        let gv_g: u32 = (gv_pgo[gv_lhs % GV_PGO_CAP] as! u32);
-        let gv_j: u32 = gv_g + gv_states[gv_base] + 1;
-        if gv_j >= GV_LAST {
-            gv_state = (gv_act[gv_g % GV_ACT_CAP] as! u32);
-        } else {
-            gv_state = (gv_act[gv_j % GV_ACT_CAP] as! u32);
-            if gv_chk[gv_state % GV_STATE_CAP] != -(gv_lhs as i64) {
-                gv_state = (gv_act[gv_g % GV_ACT_CAP] as! u32);
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let gv_lhs: u32 = (gv_p >> 8) & 65535;
+        let gv_base_s: u32 = gv_states[gv_base];
+        let gv_gr: u32 = gv_dgoto_row[gv_base_s % GV_STATE_CAP];
+        gv_state = gv_dgoto[(gv_gr + gv_lhs) % GV_DGOTO_CAP];
+        loop {
+            let gv_ul: u32 = gv_unit_lhs[gv_state % GV_STATE_CAP];
+            if gv_ul != 0 {
+                gv_state = gv_dgoto[(gv_gr + gv_ul) % GV_DGOTO_CAP];
+                continue;
             }
+            if gv_char < 0 { break; }
+            let gv_nro: i32 = gv_act_row[gv_state % GV_STATE_CAP];
+            if gv_nro < 0 { break; }
+            let gv_na: i32 = gv_dact[((gv_nro as! u32) + (gv_token as! u32)) % GV_DACT_CAP];
+            if gv_na >= 0 { break; }
+            let gv_np: u32 = gv_prod[((-gv_na) as! u32) % GV_PROD_CAP];
+            if (gv_np & 0x10000FF) != 1 { break; }
+            gv_state = gv_dgoto[(gv_gr + ((gv_np >> 8) & 65535)) % GV_DGOTO_CAP];
         }
         if gv_rhs_len == 0 {
             gv_states.push(gv_state as! u16);
             gv_vals.push(gv_val);
         } else {
-            let gv_top: i64 = gv_base + 1;
+            let gv_top: u32 = gv_base + 1;
             assert(gv_top < gv_states.len && gv_top < gv_vals.len);
             gv_states[gv_top] = gv_state as! u16;
             if gv_set_val {
@@ -1089,7 +1223,7 @@ fn gv_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
     }
 }
 
-inline fn gv_scan_u64le(b: const u8[:], at: i64) -> u64 {
+inline fn gv_scan_u64le(b: const u8[:], at: u32) -> u64 {
     let s = b[at..at + 8];
     s[0]
         | ((s[1] as u64) << 8)
@@ -1102,107 +1236,107 @@ inline fn gv_scan_u64le(b: const u8[:], at: i64) -> u64 {
 }
 
 inline fn gv_find_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = gv_scan_u64le(cls, pos) & GV_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_WS) == 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_WS) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn gv_skip_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & GV_SCAN_WS) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & GV_SCAN_WS) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~gv_scan_u64le(cls, pos)) & GV_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_WS) != 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_WS) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn gv_find_ident(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = gv_scan_u64le(cls, pos) & GV_SCAN_IDENT_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_IDENT) == 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_IDENT) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn gv_skip_ident(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & GV_SCAN_IDENT) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & GV_SCAN_IDENT) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~gv_scan_u64le(cls, pos)) & GV_SCAN_IDENT_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_IDENT) != 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_IDENT) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn gv_find_nl(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = gv_scan_u64le(cls, pos) & GV_SCAN_NL_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_NL) == 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_NL) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn gv_skip_nl(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & GV_SCAN_NL) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & GV_SCAN_NL) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~gv_scan_u64le(cls, pos)) & GV_SCAN_NL_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & GV_SCAN_NL) != 0 {
+    while pos < clen && (cls[pos] & GV_SCAN_NL) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 

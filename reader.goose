@@ -375,9 +375,7 @@ fn emit_sym_accessor(dst: u8[>..]&, cfg: Config&, vname: const u8[:]) {
     cfg.emit_sym_type(dst);
     format(dst, ".", vname, " {\n    match s {\n        ", vname, " v => v,\n        _ => abort(\"");
     cfg.emit_prefix(dst);
-    dst.append(": expected ");
-    cfg.emit_sym_type(dst);
-    format(dst, ".", vname, "\"),\n    }\n}\n\n");
+    dst.append("\"),\n    }\n}\n\n");
 }
 
 fn parse_scan_byte(r: Reader&, g: Grammar&, cfg: Config&) -> i32 {
@@ -555,8 +553,27 @@ fn copy_preamble(r: Reader&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     r.fail(g, cfg, "eof before %}");
 }
 
-fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&, curprod: i32[:]) {
+fn is_passthrough_action(raw: const u8[:]) -> bool {
+    var s = trim(raw);
+    if s.len >= 2 && s[0] == '{' && s[s.len - 1] == '}' {
+        s = trim(s[1..s.len - 1]);
+    }
+    while s.len > 0 && s[s.len - 1] == ';' {
+        s = trim(s[..s.len - 1]);
+    }
+    if s.len == 0 { return true; }
+    if s.len < 5 || s[0] != '$' || s[1] != '$' { return false; }
+    var p: i64 = 2;
+    while p < s.len && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n') { p += 1; }
+    if p >= s.len || s[p] != '=' { return false; }
+    p += 1;
+    while p < s.len && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n') { p += 1; }
+    return p + 2 == s.len && s[p] == '$' && s[p + 1] == '1';
+}
+
+fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>..]&, curprod: i32[:]) -> bool {
     let start_line = r.line;
+    let raw_start = r.pos;
     let max_len = curprod.len as! i32;
     var brac:  i32     = 0;
     var body:  u8[>..] = [];
@@ -570,7 +587,7 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outp
         guard c >= 0 else {
             r.line = start_line;
             r.fail(g, cfg, "action does not terminate");
-            return;
+            return false;
         }
         if c == ';' {
             body.push(';');
@@ -768,45 +785,74 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outp
         body.push(c as! u8);
     }
 
+    let raw_end = r.pos;
     if body.len > 0 && body[0] == '{' {
-        outs.actions.push('{');
+        dst.push('{');
         // Collapse all positive $k stack bounds checks in one arm into a single BCE assert
         if max_j >= 1 {
-            outs.actions.append(" assert(");
-            cfg.emit_prefix(outs.actions);
-            format(outs.actions, "_v.len > ", max_j, ");");
+            dst.append(" assert(");
+            cfg.emit_prefix(dst);
+            format(dst, "_v.len > ", max_j, ");");
         }
         if !writes_val && !reads_val {
             // Side-effect-only action: leave $1 in place on the value stack for rhs_len > 0
-            outs.actions.append(" if ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_rhs_len == 0 { ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_val = ");
-            cfg.emit_sym_type(outs.actions);
-            outs.actions.append(".Empty; } else { ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_set_val = false; }");
+            dst.append(" if ");
+            cfg.emit_prefix(dst);
+            dst.append("_rhs_len == 0 { ");
+            cfg.emit_prefix(dst);
+            dst.append("_val = ");
+            cfg.emit_sym_type(dst);
+            dst.append(".Empty; } else { ");
+            cfg.emit_prefix(dst);
+            dst.append("_set_val = false; }");
         } else if !(assigns_top_val && !reads_val) {
-            outs.actions.append(" if ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_rhs_len > 0 { ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_val = ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_v[1]; } else { ");
-            cfg.emit_prefix(outs.actions);
-            outs.actions.append("_val = ");
-            cfg.emit_sym_type(outs.actions);
-            outs.actions.append(".Empty; }");
+            dst.append(" if ");
+            cfg.emit_prefix(dst);
+            dst.append("_rhs_len > 0 { ");
+            cfg.emit_prefix(dst);
+            dst.append("_val = ");
+            cfg.emit_prefix(dst);
+            dst.append("_v[1]; } else { ");
+            cfg.emit_prefix(dst);
+            dst.append("_val = ");
+            cfg.emit_sym_type(dst);
+            dst.append(".Empty; }");
         }
-        outs.actions.append(body[1..body.len]);
+        dst.append(body[1..body.len]);
     } else {
-        outs.actions.append(body);
+        dst.append(body);
     }
+
+    if curprod.len >= 2 && raw_end > raw_start && is_passthrough_action(r.src[raw_start..raw_end]) {
+        if g.ntypes() == 0 { return true; }
+        let lhs_type = g.nonterms[curprod[0] - NTBASE].type_id;
+        let sym1 = curprod[1];
+        let rhs1_type = if sym1 >= NTBASE {
+            g.nonterms[sym1 - NTBASE].type_id
+        } else {
+            g.tokens[sym1].type_id
+        };
+        if lhs_type == rhs1_type { return true; }
+    }
+    return false;
 }
 
-fn push_prod(g: Grammar&, syms: i32[:], prec: i32, assoc: Assoc, has_action: bool, line: i32) {
+fn intern_action(pool: StrPool&, g: Grammar&, outs: Outputs&, body: const u8[:]) -> i32 {
+    let key = trim(body);
+    for sp, idx in g.act_bodies {
+        if pool.eq(sp, key) {
+            return (idx as! i32) + 1;
+        }
+    }
+    let id = (g.act_bodies.len as! i32) + 1;
+    g.act_bodies.push(pool.add(key));
+    format(outs.actions, "\n        A", id, " => ");
+    outs.actions.append(body);
+    outs.actions.push(',');
+    return id;
+}
+
+fn push_prod(g: Grammar&, syms: i32[:], prec: i32, assoc: Assoc, act_id: i32, line: i32) {
     let off = g.prod_syms.len as! i32;
     for s in syms {
         g.prod_syms.push(s);
@@ -817,7 +863,8 @@ fn push_prod(g: Grammar&, syms: i32[:], prec: i32, assoc: Assoc, has_action: boo
         lhs:        syms[0] - NTBASE,
         prec:       prec,
         assoc:      assoc,
-        has_action: has_action,
+        has_action: act_id > 0,
+        act_id:     act_id,
         reduced:    false,
         line:       line,
     });
@@ -1057,7 +1104,7 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
 
     outs.actions.append("match ");
     cfg.emit_prefix(outs.actions);
-    outs.actions.append("_nt {\n");
+    outs.actions.append("_actk {\n");
 
     // Production 0: $accept : start_sym $end
     let p0_off = g.prod_syms.len as! i32;
@@ -1088,7 +1135,7 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
         let rule_line = r.line;
         var cur_prec: i32 = 0;
         var cur_assoc = Assoc.None;
-        var has_action = false;
+        var cur_act: i32 = 0;
 
         if is_char(t, '|') {
             curprod.push(g.prod_sym(g.nprod() - 1, 0));
@@ -1143,22 +1190,27 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
             if !is_char(t, '=') { break; }
 
             let pid = g.nprod();
-            has_action = true;
-            format(outs.actions, "\n        ", pid, " => ");
-            copy_action(r, pool, g, cfg, outs, curprod);
-            outs.actions.push(',');
+            var act_buf: u8[>..] = [];
+            let is_pass = copy_action(r, pool, g, cfg, act_buf, curprod);
 
             // Mid-rule action becomes a synthetic ε-production `$$<pid>`
             t = r.next_token(pool, g, cfg);
+            var is_mid = false;
             match t {
-                Ident => {
-                    let mid_nt = r.find_symbol(pool, g, cfg, 1, str("$$", pid));
-                    let mid_syms: i32[2] = [mid_nt, -pid];
-                    push_prod(g, mid_syms, 0, Assoc.None, true, rule_line);
-                    has_action = false;
-                    curprod.push(mid_nt);
-                },
+                Ident => { is_mid = true; },
                 _ => {},
+            }
+            if is_mid {
+                let aid = intern_action(pool, g, outs, act_buf);
+                let mid_nt = r.find_symbol(pool, g, cfg, 1, str("$$", pid));
+                let mid_syms: i32[2] = [mid_nt, -pid];
+                push_prod(g, mid_syms, 0, Assoc.None, aid, rule_line);
+                cur_act = 0;
+                curprod.push(mid_nt);
+            } else if is_pass {
+                cur_act = 0;
+            } else {
+                cur_act = intern_action(pool, g, outs, act_buf);
             }
         }
 
@@ -1171,7 +1223,7 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
         // Check default action type compatibility when rule has no explicit action
         let lhs_nt = curprod[0] - NTBASE;
         let lhs_type = g.nonterms[lhs_nt].type_id;
-        if g.ntypes() != 0 && !has_action && lhs_type != 0 {
+        if g.ntypes() != 0 && cur_act == 0 && lhs_type != 0 {
             let first_rhs = curprod[1];
             if first_rhs < 0 {
                 g.report_error(cfg, rule_line, "must return a value, since LHS has a type");
@@ -1186,18 +1238,10 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
             }
         }
 
-        push_prod(g, curprod, cur_prec, cur_assoc, has_action, rule_line);
+        push_prod(g, curprod, cur_prec, cur_assoc, cur_act, rule_line);
     }
 
-    outs.actions.append("\n        _ => { if ");
-    cfg.emit_prefix(outs.actions);
-    outs.actions.append("_rhs_len == 0 { ");
-    cfg.emit_prefix(outs.actions);
-    outs.actions.append("_val = ");
-    cfg.emit_sym_type(outs.actions);
-    outs.actions.append(".Empty; } else { ");
-    cfg.emit_prefix(outs.actions);
-    outs.actions.append("_set_val = false; } },\n    }");
+    outs.actions.append("\n        _ => {},\n    }");
 
     // Emit non-literal token constants
     for i in TOKSTART..g.tokens.len {

@@ -204,6 +204,7 @@ struct Prod {
     prec:       i32   = 0,
     assoc:      Assoc = Assoc.None,
     has_action: bool  = false,
+    act_id:     i32   = 0,
     reduced:    bool  = false,
     line:       i32   = 0,
 }
@@ -241,8 +242,9 @@ root struct Grammar {
     has_ref_union: bool         = false,
     lex_takes_ctx: bool         = false,
     // Flat production symbol storage: each prod is [lhs, rhs1, ..., rhsk, -prod_id]
-    prod_syms: i32[>..]  = [],
-    prods:     Prod[>..] = [],
+    prod_syms:  i32[>..]     = [],
+    prods:      Prod[>..]    = [],
+    act_bodies: StrSpan[>..] = [],
     // Custom %error declarations
     err_toks:  StrSpan[>..]   = [],
     err_decls: ErrorDecl[>..] = [],

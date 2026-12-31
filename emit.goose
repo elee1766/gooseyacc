@@ -36,10 +36,13 @@ fn emit_exca_and_private(a: Automaton&, cfg: Config&, outs: Outputs&) {
     if !cfg.no_lines {
         outs.out.append("\n// yacctab\n");
     }
-    let exca_p2 = emit_pow2_table(cfg, outs.out, "exca", a.exca, 2, 0);
+    if !a.use_direct {
+        let exca_p2 = emit_pow2_table(cfg, outs.out, "exca", a.exca, 2, 0);
+        outs.out.append("let ");
+        cfg.emit_upper_prefix(outs.out);
+        format(outs.out, "_EXCA_CAP = ", exca_p2, ";\n\n");
+    }
     outs.out.append("let ");
-    cfg.emit_upper_prefix(outs.out);
-    format(outs.out, "_EXCA_CAP = ", exca_p2, ";\n\nlet ");
     cfg.emit_upper_prefix(outs.out);
     format(outs.out, "_PRIVATE = ", PRIVATE, ";\n");
 }
@@ -83,7 +86,54 @@ fn emit_pow2_table(cfg: Config&, dst: u8[>..]&, name: const u8[:], v: i32[:], co
     return p2;
 }
 
+fn emit_pow2_u32_table(cfg: Config&, dst: u8[>..]&, name: const u8[:], v: u32[:], cols: i32, pad_val: u32) -> i32 {
+    let p2 = next_pow2(if v.len > 0 { v.len as! i32 } else { 1 });
+    var mx = pad_val;
+    for x in v {
+        if x > mx { mx = x; }
+    }
+    let mt = if mx <= 255 {
+        "u8"
+    } else if mx <= 65535 {
+        "u16"
+    } else {
+        "u32"
+    };
+    dst.append("\nconst ");
+    cfg.emit_prefix(dst);
+    format(dst, "_", name, ": ", mt, "[", p2, "] = [");
+    for i in 0..p2 {
+        if i % cols == 0 {
+            dst.append("\n    ");
+        } else {
+            dst.push(' ');
+        }
+        let val = if i < v.len { v[i] } else { pad_val };
+        format(dst, val, ",");
+    }
+    dst.append("\n];\n");
+    return p2;
+}
+
 fn emit_packed_tables(a: Automaton&, g: Grammar&, cfg: Config&, outs: Outputs&) {
+    if a.use_direct {
+        let st_p2 = emit_pow2_table(cfg, outs.out, "act_row", a.dact_row[..a.nstate], 10, 0);
+        let dact_p2 = emit_pow2_table(cfg, outs.out, "dact", a.dact, 12, 0);
+        let _ = emit_pow2_u32_table(cfg, outs.out, "dgoto_row", a.dgoto_row[..a.nstate], 10, 0);
+        let dgoto_p2 = emit_pow2_u32_table(cfg, outs.out, "dgoto", a.dgoto, 12, 0);
+
+        outs.out.append("let ");
+        cfg.emit_upper_prefix(outs.out);
+        format(outs.out, "_STATE_CAP = ", st_p2, ";\n");
+        outs.out.append("let ");
+        cfg.emit_upper_prefix(outs.out);
+        format(outs.out, "_DACT_CAP = ", dact_p2, ";\n");
+        outs.out.append("let ");
+        cfg.emit_upper_prefix(outs.out);
+        format(outs.out, "_DGOTO_CAP = ", dgoto_p2, ";\n");
+        return;
+    }
+
     outs.out.append("\nlet ");
     cfg.emit_upper_prefix(outs.out);
     format(outs.out, "_LAST = ", a.max_act + 1, ";\n");
@@ -259,103 +309,240 @@ fn emit_tok_to_sym_fields(dst: u8[>..]&, body: const u8[:]) {
     }
 }
 
-fn emit_parser_driver(pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
+fn emit_parser_driver(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     if !cfg.no_lines {
         outs.out.append("\n// yaccpar\n");
     }
 
     let part0_err = if cfg.fixed_stack {
+        if a.use_direct {
+            """
+
+    // parser for gooseyacc output (direct tables + fixed-stack mode, safe inside `par for`)
+
+    const $$U_DEBUG = false;
+    let $$P_error_verbose = true;
+
+    let $$U_TOK_START = 4;
+
+    inline fn $$P_err_append(dst: u8[..128]&, s: const u8[:]) {
+        let avail = dst.cap - dst.len;
+        let n = if s.len > avail { avail } else { s.len };
+        if n > 0 { dst.append(s[..n]); }
+    }
+
+    fn $$P_tokname(c: i32) -> const u8[:] {
+        if c >= 1 && c - 1 < $$P_toknames.len {
+            let name = $$P_toknames[c - 1];
+            if name.len > 0 {
+                return name;
+            }
+        }
+        return "token";
+    }
+
+    fn $$P_error_message(state: i32, lookahead: i32) -> u8[..128] {
+        var res: u8[..128] = "";
+        if !$$P_error_verbose {
+            $$P_err_append(res, "syntax error");
+            return res;
+        }
+
+        for e in $$P_error_messages {
+            if e.state == state && e.token == lookahead {
+                $$P_err_append(res, "syntax error: ");
+                $$P_err_append(res, e.msg);
+                return res;
+            }
+        }
+
+        $$P_err_append(res, "syntax error: unexpected ");
+        $$P_err_append(res, $$P_tokname(lookahead));
+
+        var expected: i32[..4] = [];
+
+        let ro: i32 = $$P_act_row[(state as! u32) % $$U_STATE_CAP];
+        if ro >= 0 {
+            var tok: u32 = $$U_TOK_START;
+            while tok - 1 < $$P_toknames.len {
+                let act: i32 = $$P_dact[((ro as! u32) + tok) % $$U_DACT_CAP];
+                if act != 0 && act != 32767 {
+                    if expected.len == expected.cap {
+                        return res;
+                    }
+                    expected.push(tok as! i32);
+                }
+                tok += 1;
+            }
+        }
+
+        for etok, idx in expected {
+            if idx == 0 {
+                $$P_err_append(res, ", expecting ");
+            } else {
+                $$P_err_append(res, " or ");
+            }
+            $$P_err_append(res, $$P_tokname(etok));
+        }
+        return res;
+    }
+    """
+        } else {
+            """
+
+    // parser for gooseyacc output (stackless fixed-stack mode, safe inside `par for`)
+
+    const $$U_DEBUG = false;
+    let $$P_error_verbose = true;
+
+    let $$U_FLAG = -32768;
+    let $$U_TOK_START = 4;
+
+    inline fn $$P_err_append(dst: u8[..128]&, s: const u8[:]) {
+        let avail = dst.cap - dst.len;
+        let n = if s.len > avail { avail } else { s.len };
+        if n > 0 { dst.append(s[..n]); }
+    }
+
+    fn $$P_tokname(c: i32) -> const u8[:] {
+        if c >= 1 && c - 1 < $$P_toknames.len {
+            let name = $$P_toknames[c - 1];
+            if name.len > 0 {
+                return name;
+            }
+        }
+        return "token";
+    }
+
+    fn $$P_error_message(state: i32, lookahead: i32) -> u8[..128] {
+        var res: u8[..128] = "";
+        if !$$P_error_verbose {
+            $$P_err_append(res, "syntax error");
+            return res;
+        }
+
+        for e in $$P_error_messages {
+            if e.state == state && e.token == lookahead {
+                $$P_err_append(res, "syntax error: ");
+                $$P_err_append(res, e.msg);
+                return res;
+            }
+        }
+
+        $$P_err_append(res, "syntax error: unexpected ");
+        $$P_err_append(res, $$P_tokname(lookahead));
+
+        var expected: i32[..4] = [];
+
+        // Look for shiftable tokens.
+        let base: i32 = $$P_pact[state % $$U_STATE_CAP];
+        var tok: i32 = $$U_TOK_START;
+        while tok - 1 < $$P_toknames.len {
+            let n: i32 = base + tok;
+            if n >= 0 && n < $$U_LAST {
+                let act_s: u32 = ($$P_act[n % $$U_ACT_CAP] as! u32);
+                if $$P_chk[act_s % $$U_STATE_CAP] == (tok as! u32) {
+                    if expected.len == expected.cap {
+                        return res;
+                    }
+                    expected.push(tok);
+                }
+            }
+            tok += 1;
+        }
+
+        let def_n: i32 = $$P_def[state % $$U_STATE_CAP];
+        if def_n <= -2 {
+            var i: u32 = ((-def_n - 2) as! u32);
+            while $$P_exca[i % $$U_EXCA_CAP] >= 0 {
+                let etok: i32 = $$P_exca[i % $$U_EXCA_CAP];
+                if etok >= $$U_TOK_START && $$P_exca[(i + 1) % $$U_EXCA_CAP] != 0 {
+                    if expected.len == expected.cap {
+                        return res;
+                    }
+                    expected.push(etok);
+                }
+                i += 2;
+            }
+            if $$P_exca[(i + 1) % $$U_EXCA_CAP] != 0 {
+                return res;
+            }
+        }
+
+        for etok, idx in expected {
+            if idx == 0 {
+                $$P_err_append(res, ", expecting ");
+            } else {
+                $$P_err_append(res, " or ");
+            }
+            $$P_err_append(res, $$P_tokname(etok));
+        }
+        return res;
+    }
+    """
+        }
+    } else if a.use_direct {
         """
 
-// parser for gooseyacc output (stackless fixed-stack mode, safe inside `par for`)
+// parser for gooseyacc output (row-deduplicated direct action & goto tables)
 
 const $$U_DEBUG = false;
 let $$P_error_verbose = true;
 
-let $$U_FLAG = -32768;
 let $$U_TOK_START = 4;
 
-inline fn $$P_err_append(dst: u8[..128]&, s: const u8[:]) {
-    let avail = dst.cap - dst.len;
-    let n = if s.len > avail { avail } else { s.len };
-    if n > 0 { dst.append(s[..n]); }
-}
-
-fn $$P_tokname(c: i32) -> const u8[:] {
+fn $$P_tokname(c: i32) -> u8[>..] {
     if c >= 1 && c - 1 < $$P_toknames.len {
         let name = $$P_toknames[c - 1];
         if name.len > 0 {
-            return name;
+            return str(name);
         }
     }
-    return "token";
+    return str("tok-", c);
 }
 
-fn $$P_error_message(state: i32, lookahead: i32) -> u8[..128] {
-    var res: u8[..128] = "";
+fn $$P_error_message(state: i32, lookahead: i32) -> u8[>..] {
+    var res: u8[>..] = [];
     if !$$P_error_verbose {
-        $$P_err_append(res, "syntax error");
+        res.append("syntax error");
         return res;
     }
 
     for e in $$P_error_messages {
         if e.state == state && e.token == lookahead {
-            $$P_err_append(res, "syntax error: ");
-            $$P_err_append(res, e.msg);
+            res.append("syntax error: ");
+            res.append(e.msg);
             return res;
         }
     }
 
-    $$P_err_append(res, "syntax error: unexpected ");
-    $$P_err_append(res, $$P_tokname(lookahead));
+    res.append("syntax error: unexpected ");
+    res.append($$P_tokname(lookahead));
 
     var expected: i32[..4] = [];
 
-    // Look for shiftable tokens.
-    let base: i32 = $$P_pact[state % $$U_STATE_CAP];
-    var tok: i32 = $$U_TOK_START;
-    while tok - 1 < $$P_toknames.len {
-        let n: i32 = base + tok;
-        if n >= 0 && n < $$U_LAST {
-            let act_s: i32 = $$P_act[n % $$U_ACT_CAP];
-            if $$P_chk[act_s % $$U_STATE_CAP] == tok {
+    let ro: i32 = $$P_act_row[(state as! u32) % $$U_STATE_CAP];
+    if ro >= 0 {
+        var tok: u32 = $$U_TOK_START;
+        while tok - 1 < $$P_toknames.len {
+            let act: i32 = $$P_dact[((ro as! u32) + tok) % $$U_DACT_CAP];
+            if act != 0 && act != 32767 {
                 if expected.len == expected.cap {
                     return res;
                 }
-                expected.push(tok);
+                expected.push(tok as! i32);
             }
-        }
-        tok += 1;
-    }
-
-    if $$P_def[state % $$U_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while $$P_exca[i % $$U_EXCA_CAP] != -1 || $$P_exca[(i + 1) % $$U_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
-        while $$P_exca[i % $$U_EXCA_CAP] >= 0 {
-            let etok: i32 = $$P_exca[i % $$U_EXCA_CAP];
-            if etok >= $$U_TOK_START && $$P_exca[(i + 1) % $$U_EXCA_CAP] != 0 {
-                if expected.len == expected.cap {
-                    return res;
-                }
-                expected.push(etok);
-            }
-            i += 2;
-        }
-        if $$P_exca[(i + 1) % $$U_EXCA_CAP] != 0 {
-            return res;
+            tok += 1;
         }
     }
 
     for etok, idx in expected {
         if idx == 0 {
-            $$P_err_append(res, ", expecting ");
+            res.append(", expecting ");
         } else {
-            $$P_err_append(res, " or ");
+            res.append(" or ");
         }
-        $$P_err_append(res, $$P_tokname(etok));
+        res.append($$P_tokname(etok));
     }
     return res;
 }
@@ -407,8 +594,8 @@ fn $$P_error_message(state: i32, lookahead: i32) -> u8[>..] {
     while tok - 1 < $$P_toknames.len {
         let n: i32 = base + tok;
         if n >= 0 && n < $$U_LAST {
-            let act_s: i32 = $$P_act[n % $$U_ACT_CAP];
-            if $$P_chk[act_s % $$U_STATE_CAP] == tok {
+            let act_s: u32 = ($$P_act[n % $$U_ACT_CAP] as! u32);
+            if $$P_chk[act_s % $$U_STATE_CAP] == (tok as! u32) {
                 if expected.len == expected.cap {
                     return res;
                 }
@@ -418,12 +605,9 @@ fn $$P_error_message(state: i32, lookahead: i32) -> u8[>..] {
         tok += 1;
     }
 
-    if $$P_def[state % $$U_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while $$P_exca[i % $$U_EXCA_CAP] != -1 || $$P_exca[(i + 1) % $$U_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
+    let def_n: i32 = $$P_def[state % $$U_STATE_CAP];
+    if def_n <= -2 {
+        var i: u32 = ((-def_n - 2) as! u32);
         while $$P_exca[i % $$U_EXCA_CAP] >= 0 {
             let etok: i32 = $$P_exca[i % $$U_EXCA_CAP];
             if etok >= $$U_TOK_START && $$P_exca[(i + 1) % $$U_EXCA_CAP] != 0 {
@@ -463,7 +647,7 @@ inline fn $$P_lex1$$X_SIG -> i32, i32, $$L {
         tok = $$P_tok1[ch];
     } else if ch <= 0 {
         tok = $$P_tok1[0];
-    } else {
+    } else if $$P_tok3.len > 1 {
         var i: u32 = 0;
         loop {
             let i1: u32 = i + 1;
@@ -495,7 +679,47 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var $$P_errflag: i32 = 0;
 """;
 
-    let part1_shift = """
+    let part1_shift = if a.use_direct {
+        """
+    $$P_states.push(0);
+    $$P_vals.push($$TSym.Empty);
+
+    loop {
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let $$P_ro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+        var $$P_n: i32 = 0;
+        if $$P_ro < 0 {
+            $$P_n = -$$P_ro;
+        } else {
+            if $$P_char < 0 {
+                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            }
+            let $$P_a: i32 = $$P_dact[(($$P_ro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
+            if $$P_a > 0 {
+                if $$P_a == 32767 {
+                    return 0;
+                }
+                $$P_char = -1;
+                $$P_token = -1;
+                var $$P_ns: u32 = ($$P_a - 1) as! u32;
+                let $$P_ul0: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                if $$P_ul0 != 0 {
+                    let $$P_gr: u32 = $$P_dgoto_row[$$P_state % $$U_STATE_CAP];
+                    $$P_ns = $$P_dgoto[($$P_gr + $$P_ul0) % $$U_DGOTO_CAP];
+                    loop {
+                        let $$P_ul: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                        if $$P_ul == 0 { break; }
+                        $$P_ns = $$P_dgoto[($$P_gr + $$P_ul) % $$U_DGOTO_CAP];
+                    }
+                }
+                $$P_state = $$P_ns;
+                if $$P_errflag > 0 {
+                    $$P_errflag -= 1;
+                }
+                $$X_CHK$$P_states.push($$P_state as! u16);
+"""
+    } else {
+        """
     $$P_states.push(0);
     $$P_vals.push($$TSym.Empty);
 
@@ -507,20 +731,100 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
             if $$P_char < 0 {
                 $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
-            $$P_n += $$P_token;
-            if $$P_n >= 0 && $$P_n < $$U_LAST {
-                let $$P_act_s: u32 = ($$P_act[$$P_n % $$U_ACT_CAP] as! u32);
-                if $$P_chk[$$P_act_s % $$U_STATE_CAP] == $$P_token {
+            let $$P_nu: u32 = ($$P_n as! u32) + ($$P_token as! u32);
+            if $$P_nu < $$U_LAST {
+                let $$P_act_s: u32 = ($$P_act[$$P_nu % $$U_ACT_CAP] as! u32);
+                if $$P_chk[$$P_act_s % $$U_STATE_CAP] == ($$P_token as! u32) {
                     $$P_char = -1;
                     $$P_token = -1;
-                    $$P_state = $$P_act_s;
+                    var $$P_ns: u32 = $$P_act_s;
+                    loop {
+                        let $$P_ul: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                        if $$P_ul == 0 { break; }
+                        let $$P_ug: u32 = ($$P_pgo[$$P_ul % $$U_PGO_CAP] as! u32);
+                        let $$P_uj: u32 = $$P_ug + $$P_state + 1;
+                        if $$P_uj >= $$U_LAST {
+                            $$P_ns = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                        } else {
+                            $$P_ns = ($$P_act[$$P_uj % $$U_ACT_CAP] as! u32);
+                            if $$P_chk[$$P_ns % $$U_STATE_CAP] != (0x8000 | $$P_ul) {
+                                $$P_ns = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                            }
+                        }
+                    }
+                    $$P_state = $$P_ns;
                     if $$P_errflag > 0 {
                         $$P_errflag -= 1;
                     }
                     $$X_CHK$$P_states.push($$P_state as! u16);
-""";
+"""
+    };
 
-    let part1_after_shift = """
+    let part1_after_shift = if a.use_direct {
+        """
+                let $$P_ro2: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+                if $$P_ro2 >= 0 {
+                    continue;
+                }
+                $$P_n = -$$P_ro2;
+            } else {
+                $$P_n = -$$P_a;
+            }
+        }
+
+        if $$P_n == 0 {
+            // syntax error and error recovery
+            if $$P_errflag == 0 {
+                lex.error($$P_error_message($$P_state as! i32, $$P_token));
+            }
+            if $$P_errflag < 3 {
+                $$P_errflag = 3;
+                var $$P_recovered = false;
+                while $$P_states.len > 0 {
+                    let $$P_top_s: u32 = $$P_states[$$P_states.len - 1];
+                    let $$P_ero: i32 = $$P_act_row[$$P_top_s % $$U_STATE_CAP];
+                    if $$P_ero >= 0 {
+                        let $$P_ea: i32 = $$P_dact[(($$P_ero as! u32) + ($$U_ERR_CODE as! u32)) % $$U_DACT_CAP];
+                        if $$P_ea > 0 && $$P_ea != 32767 {
+                            $$P_state = ($$P_ea - 1) as! u32;
+                            $$X_CHK$$P_states.push($$P_state as! u16);
+                            $$P_vals.push($$P_val);
+                            $$P_recovered = true;
+                            break;
+                        }
+                    }
+                    $$P_states.pop();
+                    $$P_vals.pop();
+                }
+                if $$P_recovered {
+                    continue;
+                }
+                return 1;
+            } else {
+                if $$P_token == $$U_EOF_CODE {
+                    return 1;
+                }
+                $$P_char = -1;
+                $$P_token = -1;
+                continue;
+            }
+        }
+
+        // reduction by production $$P_n
+        let $$P_ridx: u32 = ($$P_n as! u32) % $$U_PROD_CAP;
+        let $$P_p: u32 = $$P_prod[$$P_ridx];
+        let $$P_rhs_len: u32 = $$P_p & 255;
+        let $$P_base: u32 = ($$P_vals.len as! u32) - $$P_rhs_len - 1;
+        assert($$P_base < $$P_states.len && $$P_base < $$P_vals.len);
+        var $$P_set_val = false;
+        if ($$P_p & 0x1000000) != 0 {
+            $$P_set_val = true;
+            let $$P_v = $$P_vals[$$P_base..];
+            let $$P_actk = $$P_act_kind[$$P_ridx];
+
+"""
+    } else {
+        """
                     continue;
                 }
             }
@@ -528,18 +832,11 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         // default state action
         $$P_n = $$P_def[$$P_sidx];
-        if $$P_n == -2 {
+        if $$P_n <= -2 {
             if $$P_char < 0 {
                 $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
-            var $$P_xi: u32 = 0;
-            loop {
-                if $$P_exca[$$P_xi % $$U_EXCA_CAP] == -1 && $$P_exca[($$P_xi + 1) % $$U_EXCA_CAP] == ($$P_state as! i32) {
-                    break;
-                }
-                $$P_xi += 2;
-            }
-            $$P_xi += 2;
+            var $$P_xi: u32 = ((-$$P_n - 2) as! u32);
             loop {
                 $$P_n = $$P_exca[$$P_xi % $$U_EXCA_CAP];
                 if $$P_n < 0 || $$P_n == $$P_token {
@@ -566,7 +863,7 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     let $$P_en: i32 = $$P_pact[$$P_top_s % $$U_STATE_CAP] + $$U_ERR_CODE;
                     if $$P_en >= 0 && $$P_en < $$U_LAST {
                         let $$P_es: u32 = ($$P_act[$$P_en % $$U_ACT_CAP] as! u32);
-                        if $$P_chk[$$P_es % $$U_STATE_CAP] == $$U_ERR_CODE {
+                        if $$P_chk[$$P_es % $$U_STATE_CAP] == ($$U_ERR_CODE as! u32) {
                             $$P_state = $$P_es;
                             $$X_CHK$$P_states.push($$P_state as! u16);
                             $$P_vals.push($$P_val);
@@ -592,37 +889,52 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
 
         // reduction by production $$P_n
-        let $$P_nt: i32 = $$P_n;
-        let $$P_ridx = ($$P_nt as! u32) % $$U_PROD_CAP;
-        let $$P_rhs_len: i64 = $$P_r2[$$P_ridx];
-        let $$P_base: i64 = $$P_vals.len - $$P_rhs_len - 1;
-        assert($$P_base >= 0 && $$P_base < $$P_states.len && $$P_base < $$P_vals.len);
-        var $$P_set_val = true;
-        {
+        let $$P_ridx: u32 = ($$P_n as! u32) % $$U_PROD_CAP;
+        let $$P_p: u32 = $$P_prod[$$P_ridx];
+        let $$P_rhs_len: u32 = $$P_p & 255;
+        let $$P_base: u32 = ($$P_vals.len as! u32) - $$P_rhs_len - 1;
+        assert($$P_base < $$P_states.len && $$P_base < $$P_vals.len);
+        var $$P_set_val = false;
+        if ($$P_p & 0x1000000) != 0 {
+            $$P_set_val = true;
             let $$P_v = $$P_vals[$$P_base..];
+            let $$P_actk = $$P_act_kind[$$P_ridx];
 
-""";
+"""
+    };
 
-    let part2 = """
+    let part2 = if a.use_direct {
+        """
+        } else if $$P_rhs_len == 0 {
+            $$P_val = $$TSym.Empty;
+            $$P_set_val = true;
         }
 
-        // consult goto table (check-free .rodata loads via power-of-2 mask)
-        let $$P_lhs: u32 = ($$P_r1[$$P_ridx] as! u32);
-        let $$P_g: u32 = ($$P_pgo[$$P_lhs % $$U_PGO_CAP] as! u32);
-        let $$P_j: u32 = $$P_g + $$P_states[$$P_base] + 1;
-        if $$P_j >= $$U_LAST {
-            $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
-        } else {
-            $$P_state = ($$P_act[$$P_j % $$U_ACT_CAP] as! u32);
-            if $$P_chk[$$P_state % $$U_STATE_CAP] != -($$P_lhs as i64) {
-                $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let $$P_lhs: u32 = ($$P_p >> 8) & 65535;
+        let $$P_base_s: u32 = $$P_states[$$P_base];
+        let $$P_gr: u32 = $$P_dgoto_row[$$P_base_s % $$U_STATE_CAP];
+        $$P_state = $$P_dgoto[($$P_gr + $$P_lhs) % $$U_DGOTO_CAP];
+        loop {
+            let $$P_ul: u32 = $$P_unit_lhs[$$P_state % $$U_STATE_CAP];
+            if $$P_ul != 0 {
+                $$P_state = $$P_dgoto[($$P_gr + $$P_ul) % $$U_DGOTO_CAP];
+                continue;
             }
+            if $$P_char < 0 { break; }
+            let $$P_nro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+            if $$P_nro < 0 { break; }
+            let $$P_na: i32 = $$P_dact[(($$P_nro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
+            if $$P_na >= 0 { break; }
+            let $$P_np: u32 = $$P_prod[((-$$P_na) as! u32) % $$U_PROD_CAP];
+            if ($$P_np & 0x10000FF) != 1 { break; }
+            $$P_state = $$P_dgoto[($$P_gr + (($$P_np >> 8) & 65535)) % $$U_DGOTO_CAP];
         }
         if $$P_rhs_len == 0 {
             $$X_CHK$$P_states.push($$P_state as! u16);
             $$P_vals.push($$P_val);
         } else {
-            let $$P_top: i64 = $$P_base + 1;
+            let $$P_top: u32 = $$P_base + 1;
             assert($$P_top < $$P_states.len && $$P_top < $$P_vals.len);
             $$P_states[$$P_top] = $$P_state as! u16;
             if $$P_set_val {
@@ -634,7 +946,59 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
     }
 }
-""";
+"""
+    } else {
+        """
+        } else if $$P_rhs_len == 0 {
+            $$P_val = $$TSym.Empty;
+            $$P_set_val = true;
+        }
+
+        // consult goto table (check-free .rodata loads via power-of-2 mask)
+        let $$P_lhs: u32 = ($$P_p >> 8) & 65535;
+        let $$P_base_s: u32 = $$P_states[$$P_base];
+        let $$P_g: u32 = ($$P_pgo[$$P_lhs % $$U_PGO_CAP] as! u32);
+        let $$P_j: u32 = $$P_g + $$P_base_s + 1;
+        if $$P_j >= $$U_LAST {
+            $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
+        } else {
+            $$P_state = ($$P_act[$$P_j % $$U_ACT_CAP] as! u32);
+            if $$P_chk[$$P_state % $$U_STATE_CAP] != (0x8000 | $$P_lhs) {
+                $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
+            }
+        }
+        loop {
+            let $$P_ul: u32 = $$P_unit_lhs[$$P_state % $$U_STATE_CAP];
+            if $$P_ul == 0 { break; }
+            let $$P_ug: u32 = ($$P_pgo[$$P_ul % $$U_PGO_CAP] as! u32);
+            let $$P_uj: u32 = $$P_ug + $$P_base_s + 1;
+            if $$P_uj >= $$U_LAST {
+                $$P_state = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+            } else {
+                $$P_state = ($$P_act[$$P_uj % $$U_ACT_CAP] as! u32);
+                if $$P_chk[$$P_state % $$U_STATE_CAP] != (0x8000 | $$P_ul) {
+                    $$P_state = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                }
+            }
+        }
+        if $$P_rhs_len == 0 {
+            $$X_CHK$$P_states.push($$P_state as! u16);
+            $$P_vals.push($$P_val);
+        } else {
+            let $$P_top: u32 = $$P_base + 1;
+            assert($$P_top < $$P_states.len && $$P_top < $$P_vals.len);
+            $$P_states[$$P_top] = $$P_state as! u16;
+            if $$P_set_val {
+                $$P_vals[$$P_top] = $$P_val;
+            }
+            if $$P_rhs_len > 1 {
+                $$X_POP
+            }
+        }
+    }
+}
+"""
+    };
 
     emit_template(g, cfg, outs.out, part0_err);
     emit_template(g, cfg, outs.out, part0);
@@ -678,44 +1042,78 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 fn emit_other_tables(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Outputs&) {
     let np = g.nprod();
 
-    // r1: LHS nonterminal per production (power-of-2 padded .rodata table)
-    var r1: i32[>..] = [];
-    r1.push(0);
+    // prod: packed (rhs_len:8 | lhs:16 | has_action:1) per production
+    var prod: u32[>..] = [];
+    prod.push(0);
     for i in 1..np {
-        r1.push(g.prods[i].lhs);
+        let rhs_len: u32 = (g.prods[i].len - 2) as! u32;
+        let lhs:     u32 = g.prods[i].lhs as! u32;
+        let act_bit: u32 = if g.prods[i].has_action { 0x1000000 } else { 0 };
+        prod.push((rhs_len & 255) | ((lhs & 65535) << 8) | act_bit);
     }
-    let prod_p2 = emit_pow2_table(cfg, outs.out, "r1", r1, 10, 0);
+    let prod_p2 = emit_pow2_u32_table(cfg, outs.out, "prod", prod, 8, 0);
     outs.out.append("let ");
     cfg.emit_upper_prefix(outs.out);
     format(outs.out, "_PROD_CAP = ", prod_p2, ";\n");
 
-    // r2: RHS symbol count per production
-    var r2: i32[>..] = [];
-    r2.push(0);
-    for i in 1..np {
-        r2.push(g.prods[i].len - 2);
+    // unit_lhs: nonzero LHS nonterminal for pure LR(0) unit-passthrough states
+    // (no shift/lookahead, default reduce with rhs_len == 1 and no semantic action)
+    var unit_lhs: u32[>..] = [];
+    unit_lhs.resize(a.nstate, 0);
+    for s in 0..a.nstate {
+        if a.indgo[s] == YYFLAG && a.defact[s] > 0 {
+            let pid = a.defact[s];
+            if pid < g.prods.len && g.prods[pid].len - 2 == 1 && !g.prods[pid].has_action {
+                unit_lhs[s] = g.prods[pid].lhs as! u32;
+            }
+        }
     }
-    let _ = emit_pow2_table(cfg, outs.out, "r2", r2, 10, 0);
+    let _ = emit_pow2_u32_table(cfg, outs.out, "unit_lhs", unit_lhs, 16, 0);
 
-    // chk: expected incoming symbol per state
-    var chk: i32[>..] = [];
-    chk.resize(a.nstate, YYFLAG);
-    for i: i32 in 0..g.ntokens() + 1 {
-        var j = a.tstates[i];
-        while j != 0 {
-            chk[j] = i;
-            j = a.mstates[j];
+    // Dense deduplicated action enum so Goose emits a compact native C `switch` jump table
+    outs.out.append("\nenum ");
+    cfg.emit_pascal_prefix(outs.out);
+    outs.out.append("Act {\n    None,");
+    for i in 1..g.act_bodies.len + 1 {
+        format(outs.out, "\n    A", i, ",");
+    }
+    outs.out.append("\n}\n\nconst ");
+    cfg.emit_prefix(outs.out);
+    outs.out.append("_act_kind: ");
+    cfg.emit_pascal_prefix(outs.out);
+    format(outs.out, "Act[", prod_p2, "] = [");
+    for i in 0..prod_p2 {
+        if i % 8 == 0 { outs.out.append("\n    "); } else { outs.out.push(' '); }
+        cfg.emit_pascal_prefix(outs.out);
+        if i >= 1 && i < np && g.prods[i].act_id > 0 {
+            format(outs.out, "Act.A", g.prods[i].act_id, ",");
+        } else {
+            outs.out.append("Act.None,");
         }
     }
-    for i: i32 in 0..g.nnonter() + 1 {
-        var j = a.ntstates[i];
-        while j != 0 {
-            chk[j] = -i;
-            j = a.mstates[j];
+    outs.out.append("\n];\n");
+
+    if !a.use_direct {
+        // chk: expected incoming symbol per state (unsigned: tok for terminals, 0x8000|lhs for nonterminals)
+        var chk: u32[>..] = [];
+        chk.resize(a.nstate, 0xFFFF);
+        for i: i32 in 0..g.ntokens() + 1 {
+            var j = a.tstates[i];
+            while j != 0 {
+                chk[j] = i as! u32;
+                j = a.mstates[j];
+            }
         }
+        for i: i32 in 0..g.nnonter() + 1 {
+            var j = a.ntstates[i];
+            while j != 0 {
+                chk[j] = 0x8000 | (i as! u32);
+                j = a.mstates[j];
+            }
+        }
+        let _ = emit_pow2_u32_table(cfg, outs.out, "chk", chk, 10, 0xFFFF);
+        let _ = emit_pow2_table(cfg, outs.out, "def", a.defact[..a.nstate], 10, 0);
     }
-    let _ = emit_pow2_table(cfg, outs.out, "chk", chk, 10, YYFLAG);
-    let _ = emit_pow2_table(cfg, outs.out, "def", a.defact[..a.nstate], 10, 0);
 
     // tok1: ASCII / 0..255 token map
     var tok1: i32[256] = [0; 256];
@@ -781,5 +1179,5 @@ fn emit_other_tables(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&, o
     }
     outs.out.append("];\n");
 
-    emit_parser_driver(pool, g, cfg, outs);
+    emit_parser_driver(a, pool, g, cfg, outs);
 }

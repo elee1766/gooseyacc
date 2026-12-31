@@ -319,21 +319,21 @@ enum TmSym {
 inline fn tm_as_Tok(s: TmSym) -> TmSym.Tok {
     match s {
         Tok v => v,
-        _ => abort("tm: expected TmSym.Tok"),
+        _ => abort("tm"),
     }
 }
 
 inline fn tm_as_Path(s: TmSym) -> TmSym.Path {
     match s {
         Path v => v,
-        _ => abort("tm: expected TmSym.Path"),
+        _ => abort("tm"),
     }
 }
 
 inline fn tm_as_Val(s: TmSym) -> TmSym.Val {
     match s {
         Val v => v,
-        _ => abort("tm: expected TmSym.Val"),
+        _ => abort("tm"),
     }
 }
 
@@ -1184,104 +1184,156 @@ fn parse_toml(src: const u8[:], doc: TomlDoc&, json_out: u8[>..]&, want_json: bo
     return true, str("");
 }
 
-
-const tm_exca: i8[32] = [
-    -1, 1,
-    1, -1,
-    -2, 0,
-    -1, 13,
-    1, 8,
-    -2, 11,
-    -1, 21,
-    1, 10,
-    -2, 12,
-    0, 0,
-    0, 0,
-    0, 0,
-    0, 0,
-    0, 0,
-    0, 0,
-    0, 0,
-];
-let TM_EXCA_CAP = 32;
-
 let TM_PRIVATE = 57344;
 
-let TM_LAST = 88;
-
-const tm_pact: i16[64] = [
-    -32768, -32768, 36, -32768, -32768, 19, 61, 48, 33, 33,
-    -32768, -32768, -32768, -11, -32768, 19, 51, 33, -4, 3,
-    -32768, -11, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, 18, -21, -32768, -32768, -32768, -32768, 1,
-    -32768, -32768, 33, -32768, -1, 11, 32, -32768, -32768, -32768,
-    33, 51, 28, -32768, 51, -32768, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768,
+const tm_act_row: i16[64] = [
+    -2, 0, 23, -1, -3, 46, 69, 92, 115, 115,
+    -16, -18, -19, 138, -4, 161, 184, 115, 207, 230,
+    -5, 253, -13, -20, -21, -22, -23, -24, -25, -26,
+    -27, -28, -29, 276, 299, -17, -14, -15, -30, 322,
+    -33, -35, 115, -31, 345, 368, 391, -32, -34, -37,
+    115, 184, 414, -38, 184, -39, 0, 0, 0, 0,
+    0, 0, 0, 0,
 ];
 
-const tm_act: i8[128] = [
-    22, 41, 20, 7, 23, 24, 25, 26, 27, 28,
-    29, 30, 18, 19, 36, 17, 33, 47, 37, 43,
-    34, 44, 17, 23, 24, 25, 26, 27, 28, 29,
-    30, 50, 14, 49, 40, 33, 38, 11, 12, 34,
-    11, 12, 42, 6, 54, 48, 46, 17, 51, 4,
-    9, 17, 53, 8, 52, 55, 23, 24, 25, 26,
-    27, 28, 29, 30, 16, 11, 12, 17, 33, 10,
-    13, 3, 34, 5, 2, 9, 1, 45, 8, 32,
-    15, 39, 31, 0, 0, 0, 21, 35, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+const tm_dact: i16[512] = [
+    0, 32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -6,
+    -6, -6, -6, 12, 13, -6, -6, -6, -6, -6, -6, -6,
+    5, 10, -6, -6, 9, -6, -6, -6, -6, -6, -7, -7,
+    -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, 15,
+    -7, -7, -7, -7, -7, -7, -7, -7, -7, 0, 0, 0,
+    0, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 10,
+    0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    17, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 12,
+    13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, -11, -8, -11, -11, -11, -11,
+    -11, -11, -11, -11, -11, -11, -11, 21, -11, -11, -11, -11,
+    -11, -11, -11, -11, -11, -9, -9, -9, -9, -9, -9, -9,
+    -9, -9, -9, -9, -9, -9, 15, -9, -9, -9, -9, -9,
+    -9, -9, -9, -9, 0, 0, 0, 0, 0, 24, 25, 26,
+    27, 28, 29, 30, 31, 0, 0, 0, 0, 34, 0, 0,
+    0, 35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 37, 18, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 38, 0, 0, 0, 18, 0, 0,
+    0, -12, -10, -12, -12, -12, -12, -12, -12, -12, -12, -12,
+    -12, -12, 21, -12, -12, -12, -12, -12, -12, -12, -12, -12,
+    0, 0, 0, 0, 0, 24, 25, 26, 27, 28, 29, 30,
+    31, 0, 0, 0, 0, 34, 39, 0, 0, 35, 0, -36,
+    -36, -36, -36, -36, -36, -36, -36, -36, -36, -36, -36, -36,
+    -36, -36, -36, -36, -36, -36, -36, -36, -36, 42, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 44, 0, 45, 0, 0, 0, 0, 0,
+    0, 0, 24, 25, 26, 27, 28, 29, 30, 31, 0, 0,
+    0, 0, 34, 48, 0, 0, 35, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 51, 0, 50, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52,
+    0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 55, 0,
+    0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const tm_pgo: i8[16] = [
-    0, 3, 69, 0, 82, 81, 79, 77, 76, 74,
-    71, 70, 73, 43, 42, 0,
+const tm_dgoto_row: u8[64] = [
+    0, 15, 30, 15, 15, 45, 60, 15, 75, 90,
+    15, 15, 15, 15, 15, 105, 120, 135, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 150, 165, 15, 15, 15, 15, 15,
+    15, 15, 180, 15, 195, 15, 15, 15, 15, 15,
+    210, 225, 15, 15, 240, 15, 0, 0, 0, 0,
+    0, 0, 0, 0,
+];
+
+const tm_dgoto: u8[256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 7, 10, 0, 0, 0,
+    0, 0, 0, 0, 3, 0, 5, 6, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 13, 0, 0, 0,
+    0, 7, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    15, 0, 0, 0, 18, 10, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 19, 10, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0, 0,
+    0, 0, 0, 22, 31, 0, 32, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 35, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 31, 39,
+    32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42,
+    0, 46, 10, 0, 0, 0, 0, 45, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 48, 31, 0, 32, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 52, 10, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    53, 31, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 55, 31, 0, 32, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
 ];
 let TM_STATE_CAP = 64;
-let TM_ACT_CAP = 128;
-let TM_PGO_CAP = 16;
+let TM_DACT_CAP = 512;
+let TM_DGOTO_CAP = 256;
 
-const tm_r1: i8[64] = [
-    0, 8, 9, 9, 11, 11, 10, 10, 10, 10,
-    10, 13, 13, 12, 12, 12, 1, 1, 2, 2,
-    3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-    4, 4, 4, 5, 5, 6, 14, 6, 7, 7,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,
+const tm_prod: u32[64] = [
+    0, 2050, 2304, 2306, 2817, 2818, 2560, 2561,
+    2562, 2562, 2563, 3330, 3331, 16780291, 16780291, 16780291,
+    16777473, 16777475, 513, 513, 16777985, 16777985, 16777985, 16777985,
+    16777985, 16777985, 16777985, 16777985, 769, 769, 16778242, 16778243,
+    16778244, 16778497, 16778499, 16778754, 16780800, 16778756, 16779011, 16779013,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 ];
 let TM_PROD_CAP = 64;
 
-const tm_r2: i8[64] = [
-    0, 2, 0, 2, 1, 2, 0, 1, 2, 2,
-    3, 2, 3, 3, 3, 3, 1, 3, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    2, 3, 4, 1, 3, 2, 0, 4, 3, 5,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,
+const tm_unit_lhs: u8[64] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 11, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+    3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const tm_chk: i16[64] = [
-    -32768, -8, -9, -10, 13, -12, -13, -1, 17, 14,
-    -2, 4, 5, -11, 13, -12, 16, 19, -1, -1,
-    13, -11, -3, 5, 6, 7, 8, 9, 10, 11,
-    12, -4, -6, 17, 21, -2, 18, 15, 18, -5,
-    -3, 22, -14, 18, 20, -7, -1, 18, -3, 22,
-    20, 16, -1, -3, 16, -3, -32768, -32768, -32768, -32768,
-    -32768, -32768, -32768, -32768,
-];
+enum TmAct {
+    None,
+    A1,
+    A2,
+    A3,
+    A4,
+    A5,
+    A6,
+    A7,
+    A8,
+    A9,
+    A10,
+    A11,
+    A12,
+    A13,
+    A14,
+    A15,
+    A16,
+    A17,
+    A18,
+    A19,
+    A20,
+    A21,
+    A22,
+}
 
-const tm_def: i8[64] = [
-    2, -2, 6, 1, 3, 7, 0, 0, 0, 0,
-    16, 18, 19, -2, 4, 9, 0, 0, 0, 0,
-    5, -2, 13, 20, 21, 22, 23, 24, 25, 26,
-    27, 28, 29, 0, 36, 17, 14, 15, 30, 0,
-    33, 35, 0, 31, 0, 0, 0, 32, 34, 37,
-    0, 0, 0, 38, 0, 39, 0, 0, 0, 0,
-    0, 0, 0, 0,
+const tm_act_kind: TmAct[64] = [
+    TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None,
+    TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.A1, TmAct.A2, TmAct.A3,
+    TmAct.A4, TmAct.A5, TmAct.None, TmAct.None, TmAct.A6, TmAct.A7, TmAct.A8, TmAct.A9,
+    TmAct.A10, TmAct.A11, TmAct.A12, TmAct.A13, TmAct.None, TmAct.None, TmAct.A14, TmAct.A15,
+    TmAct.A15, TmAct.A16, TmAct.A17, TmAct.A18, TmAct.A19, TmAct.A20, TmAct.A21, TmAct.A22,
+    TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None,
+    TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None,
+    TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None,
 ];
 
 const tm_tok1: i8[126] = [
@@ -1320,12 +1372,11 @@ struct TmErrorMessage {
 const tm_error_messages: TmErrorMessage[0] = [
 ];
 
-// parser for gooseyacc output
+// parser for gooseyacc output (row-deduplicated direct action & goto tables)
 
 const TM_DEBUG = false;
 let tm_error_verbose = true;
 
-let TM_FLAG = -32768;
 let TM_TOK_START = 4;
 
 fn tm_tokname(c: i32) -> u8[>..] {
@@ -1358,41 +1409,18 @@ fn tm_error_message(state: i32, lookahead: i32) -> u8[>..] {
 
     var expected: i32[..4] = [];
 
-    // Look for shiftable tokens.
-    let base: i32 = tm_pact[state % TM_STATE_CAP];
-    var tok: i32 = TM_TOK_START;
-    while tok - 1 < tm_toknames.len {
-        let n: i32 = base + tok;
-        if n >= 0 && n < TM_LAST {
-            let act_s: i32 = tm_act[n % TM_ACT_CAP];
-            if tm_chk[act_s % TM_STATE_CAP] == tok {
+    let ro: i32 = tm_act_row[(state as! u32) % TM_STATE_CAP];
+    if ro >= 0 {
+        var tok: u32 = TM_TOK_START;
+        while tok - 1 < tm_toknames.len {
+            let act: i32 = tm_dact[((ro as! u32) + tok) % TM_DACT_CAP];
+            if act != 0 && act != 32767 {
                 if expected.len == expected.cap {
                     return res;
                 }
-                expected.push(tok);
+                expected.push(tok as! i32);
             }
-        }
-        tok += 1;
-    }
-
-    if tm_def[state % TM_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while tm_exca[i % TM_EXCA_CAP] != -1 || tm_exca[(i + 1) % TM_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
-        while tm_exca[i % TM_EXCA_CAP] >= 0 {
-            let etok: i32 = tm_exca[i % TM_EXCA_CAP];
-            if etok >= TM_TOK_START && tm_exca[(i + 1) % TM_EXCA_CAP] != 0 {
-                if expected.len == expected.cap {
-                    return res;
-                }
-                expected.push(etok);
-            }
-            i += 2;
-        }
-        if tm_exca[(i + 1) % TM_EXCA_CAP] != 0 {
-            return res;
+            tok += 1;
         }
     }
 
@@ -1415,7 +1443,7 @@ inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, TmSym {
         tok = tm_tok1[ch];
     } else if ch <= 0 {
         tok = tm_tok1[0];
-    } else {
+    } else if tm_tok3.len > 1 {
         var i: u32 = 0;
         loop {
             let i1: u32 = i + 1;
@@ -1448,52 +1476,44 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     tm_vals.push(TmSym.Empty);
 
     loop {
-        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
-        let tm_sidx = tm_state % TM_STATE_CAP;
-        var tm_n: i32 = tm_pact[tm_sidx];
-        if tm_n > TM_FLAG {
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let tm_ro: i32 = tm_act_row[tm_state % TM_STATE_CAP];
+        var tm_n: i32 = 0;
+        if tm_ro < 0 {
+            tm_n = -tm_ro;
+        } else {
             if tm_char < 0 {
                 tm_char, tm_token, tm_lval = tm_lex1(lex, ctx);
             }
-            tm_n += tm_token;
-            if tm_n >= 0 && tm_n < TM_LAST {
-                let tm_act_s: u32 = (tm_act[tm_n % TM_ACT_CAP] as! u32);
-                if tm_chk[tm_act_s % TM_STATE_CAP] == tm_token {
-                    tm_char = -1;
-                    tm_token = -1;
-                    tm_state = tm_act_s;
-                    if tm_errflag > 0 {
-                        tm_errflag -= 1;
+            let tm_a: i32 = tm_dact[((tm_ro as! u32) + (tm_token as! u32)) % TM_DACT_CAP];
+            if tm_a > 0 {
+                if tm_a == 32767 {
+                    return 0;
+                }
+                tm_char = -1;
+                tm_token = -1;
+                var tm_ns: u32 = (tm_a - 1) as! u32;
+                let tm_ul0: u32 = tm_unit_lhs[tm_ns % TM_STATE_CAP];
+                if tm_ul0 != 0 {
+                    let tm_gr: u32 = tm_dgoto_row[tm_state % TM_STATE_CAP];
+                    tm_ns = tm_dgoto[(tm_gr + tm_ul0) % TM_DGOTO_CAP];
+                    loop {
+                        let tm_ul: u32 = tm_unit_lhs[tm_ns % TM_STATE_CAP];
+                        if tm_ul == 0 { break; }
+                        tm_ns = tm_dgoto[(tm_gr + tm_ul) % TM_DGOTO_CAP];
                     }
-                    tm_states.push(tm_state as! u16);                    tm_vals.push(tm_lval);                    continue;
                 }
-            }
-        }
-
-        // default state action
-        tm_n = tm_def[tm_sidx];
-        if tm_n == -2 {
-            if tm_char < 0 {
-                tm_char, tm_token, tm_lval = tm_lex1(lex, ctx);
-            }
-            var tm_xi: u32 = 0;
-            loop {
-                if tm_exca[tm_xi % TM_EXCA_CAP] == -1 && tm_exca[(tm_xi + 1) % TM_EXCA_CAP] == (tm_state as! i32) {
-                    break;
+                tm_state = tm_ns;
+                if tm_errflag > 0 {
+                    tm_errflag -= 1;
                 }
-                tm_xi += 2;
-            }
-            tm_xi += 2;
-            loop {
-                tm_n = tm_exca[tm_xi % TM_EXCA_CAP];
-                if tm_n < 0 || tm_n == tm_token {
-                    break;
+                tm_states.push(tm_state as! u16);                    tm_vals.push(tm_lval);                let tm_ro2: i32 = tm_act_row[tm_state % TM_STATE_CAP];
+                if tm_ro2 >= 0 {
+                    continue;
                 }
-                tm_xi += 2;
-            }
-            tm_n = tm_exca[(tm_xi + 1) % TM_EXCA_CAP];
-            if tm_n < 0 {
-                return 0;
+                tm_n = -tm_ro2;
+            } else {
+                tm_n = -tm_a;
             }
         }
 
@@ -1507,11 +1527,11 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 var tm_recovered = false;
                 while tm_states.len > 0 {
                     let tm_top_s: u32 = tm_states[tm_states.len - 1];
-                    let tm_en: i32 = tm_pact[tm_top_s % TM_STATE_CAP] + TM_ERR_CODE;
-                    if tm_en >= 0 && tm_en < TM_LAST {
-                        let tm_es: u32 = (tm_act[tm_en % TM_ACT_CAP] as! u32);
-                        if tm_chk[tm_es % TM_STATE_CAP] == TM_ERR_CODE {
-                            tm_state = tm_es;
+                    let tm_ero: i32 = tm_act_row[tm_top_s % TM_STATE_CAP];
+                    if tm_ero >= 0 {
+                        let tm_ea: i32 = tm_dact[((tm_ero as! u32) + (TM_ERR_CODE as! u32)) % TM_DACT_CAP];
+                        if tm_ea > 0 && tm_ea != 32767 {
+                            tm_state = (tm_ea - 1) as! u32;
                             tm_states.push(tm_state as! u16);
                             tm_vals.push(tm_val);
                             tm_recovered = true;
@@ -1536,104 +1556,110 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
 
         // reduction by production tm_n
-        let tm_nt: i32 = tm_n;
-        let tm_ridx = (tm_nt as! u32) % TM_PROD_CAP;
-        let tm_rhs_len: i64 = tm_r2[tm_ridx];
-        let tm_base: i64 = tm_vals.len - tm_rhs_len - 1;
-        assert(tm_base >= 0 && tm_base < tm_states.len && tm_base < tm_vals.len);
-        var tm_set_val = true;
-        {
+        let tm_ridx: u32 = (tm_n as! u32) % TM_PROD_CAP;
+        let tm_p: u32 = tm_prod[tm_ridx];
+        let tm_rhs_len: u32 = tm_p & 255;
+        let tm_base: u32 = (tm_vals.len as! u32) - tm_rhs_len - 1;
+        assert(tm_base < tm_states.len && tm_base < tm_vals.len);
+        var tm_set_val = false;
+        if (tm_p & 0x1000000) != 0 {
+            tm_set_val = true;
             let tm_v = tm_vals[tm_base..];
+            let tm_actk = tm_act_kind[tm_ridx];
 
-        match tm_nt {
+        match tm_actk {
 
-        13 => { assert(tm_v.len > 3); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+        A1 => { assert(tm_v.len > 3); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
                 assign_key_path(ctx, ctx.cur_table, tm_as_Path(tm_v[1]).off, tm_as_Path(tm_v[1]).cnt, tm_as_Val(tm_v[3]).id, false);
             },
-        14 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+        A2 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
                 open_table_header(ctx, tm_as_Path(tm_v[2]).off, tm_as_Path(tm_v[2]).cnt);
             },
-        15 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+        A3 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
                 open_array_table_header(ctx, tm_as_Path(tm_v[2]).off, tm_as_Path(tm_v[2]).cnt);
             },
-        16 => { assert(tm_v.len > 1);
+        A4 => { assert(tm_v.len > 1);
                 let off = ctx.path_keys.len as! i32;
                 ctx.path_keys.push(StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len });
                 tm_val = TmSym.Path { off: off, cnt: 1 };
             },
-        17 => { assert(tm_v.len > 3);
+        A5 => { assert(tm_v.len > 3);
                 ctx.path_keys.push(StrSpan { off: tm_as_Tok(tm_v[3]).off, len: tm_as_Tok(tm_v[3]).len });
                 tm_val = TmSym.Path { off: tm_as_Path(tm_v[1]).off, cnt: tm_as_Path(tm_v[1]).cnt + 1 };
             },
-        18 => { assert(tm_v.len > 1); tm_val = tm_as_Tok(tm_v[1]); },
-        19 => { assert(tm_v.len > 1); tm_val = tm_as_Tok(tm_v[1]); },
-        20 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Str, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        21 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Int, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        22 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Float, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        23 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Bool, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        24 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtOff, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        25 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        26 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DateLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        27 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.TimeLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        28 => { assert(tm_v.len > 1); tm_val = tm_as_Val(tm_v[1]); },
-        29 => { assert(tm_v.len > 1); tm_val = tm_as_Val(tm_v[1]); },
-        30 => {
+        A6 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Str, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A7 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Int, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A8 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Float, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A9 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Bool, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A10 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtOff, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A11 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A12 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DateLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A13 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.TimeLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A14 => {
                 tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. }) };
             },
-        31 => { assert(tm_v.len > 2);
+        A15 => { assert(tm_v.len > 2);
                 tm_val = tm_as_Val(tm_v[2]);
             },
-        32 => { assert(tm_v.len > 2);
-                tm_val = tm_as_Val(tm_v[2]);
-            },
-        33 => { assert(tm_v.len > 1);
+        A16 => { assert(tm_v.len > 1);
                 let aid = alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. });
                 arr_push(ctx, aid, tm_as_Val(tm_v[1]).id);
                 tm_val = TmSym.Val { id: aid };
             },
-        34 => { assert(tm_v.len > 3);
+        A17 => { assert(tm_v.len > 3);
                 arr_push(ctx, tm_as_Val(tm_v[1]).id, tm_as_Val(tm_v[3]).id);
                 tm_val = tm_as_Val(tm_v[1]);
             },
-        35 => {
+        A18 => {
                 tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: -1, .. }) };
             },
-        36 => { if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; } ctx.epoch += 1; },
-        37 => { assert(tm_v.len > 3);
+        A19 => { if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; } ctx.epoch += 1; },
+        A20 => { assert(tm_v.len > 3);
                 // Seal inline table so outer dotted keys cannot extend it
         ctx.vals[tm_as_Val(tm_v[3]).id].defined_in = -1;
                 tm_val = tm_as_Val(tm_v[3]);
             },
-        38 => { assert(tm_v.len > 3);
+        A21 => { assert(tm_v.len > 3);
                 let tid = alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: ctx.epoch, .. });
                 assign_key_path(ctx, tid, tm_as_Path(tm_v[1]).off, tm_as_Path(tm_v[1]).cnt, tm_as_Val(tm_v[3]).id, true);
                 tm_val = TmSym.Val { id: tid };
             },
-        39 => { assert(tm_v.len > 5);
+        A22 => { assert(tm_v.len > 5);
                 assign_key_path(ctx, tm_as_Val(tm_v[1]).id, tm_as_Path(tm_v[3]).off, tm_as_Path(tm_v[3]).cnt, tm_as_Val(tm_v[5]).id, true);
                 tm_val = tm_as_Val(tm_v[1]);
             },
-        _ => { if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; } },
+        _ => {},
     }
+        } else if tm_rhs_len == 0 {
+            tm_val = TmSym.Empty;
+            tm_set_val = true;
         }
 
-        // consult goto table (check-free .rodata loads via power-of-2 mask)
-        let tm_lhs: u32 = (tm_r1[tm_ridx] as! u32);
-        let tm_g: u32 = (tm_pgo[tm_lhs % TM_PGO_CAP] as! u32);
-        let tm_j: u32 = tm_g + tm_states[tm_base] + 1;
-        if tm_j >= TM_LAST {
-            tm_state = (tm_act[tm_g % TM_ACT_CAP] as! u32);
-        } else {
-            tm_state = (tm_act[tm_j % TM_ACT_CAP] as! u32);
-            if tm_chk[tm_state % TM_STATE_CAP] != -(tm_lhs as i64) {
-                tm_state = (tm_act[tm_g % TM_ACT_CAP] as! u32);
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let tm_lhs: u32 = (tm_p >> 8) & 65535;
+        let tm_base_s: u32 = tm_states[tm_base];
+        let tm_gr: u32 = tm_dgoto_row[tm_base_s % TM_STATE_CAP];
+        tm_state = tm_dgoto[(tm_gr + tm_lhs) % TM_DGOTO_CAP];
+        loop {
+            let tm_ul: u32 = tm_unit_lhs[tm_state % TM_STATE_CAP];
+            if tm_ul != 0 {
+                tm_state = tm_dgoto[(tm_gr + tm_ul) % TM_DGOTO_CAP];
+                continue;
             }
+            if tm_char < 0 { break; }
+            let tm_nro: i32 = tm_act_row[tm_state % TM_STATE_CAP];
+            if tm_nro < 0 { break; }
+            let tm_na: i32 = tm_dact[((tm_nro as! u32) + (tm_token as! u32)) % TM_DACT_CAP];
+            if tm_na >= 0 { break; }
+            let tm_np: u32 = tm_prod[((-tm_na) as! u32) % TM_PROD_CAP];
+            if (tm_np & 0x10000FF) != 1 { break; }
+            tm_state = tm_dgoto[(tm_gr + ((tm_np >> 8) & 65535)) % TM_DGOTO_CAP];
         }
         if tm_rhs_len == 0 {
             tm_states.push(tm_state as! u16);
             tm_vals.push(tm_val);
         } else {
-            let tm_top: i64 = tm_base + 1;
+            let tm_top: u32 = tm_base + 1;
             assert(tm_top < tm_states.len && tm_top < tm_vals.len);
             tm_states[tm_top] = tm_state as! u16;
             if tm_set_val {
@@ -1676,7 +1702,7 @@ fn tm_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
     }
 }
 
-inline fn tm_scan_u64le(b: const u8[:], at: i64) -> u64 {
+inline fn tm_scan_u64le(b: const u8[:], at: u32) -> u64 {
     let s = b[at..at + 8];
     s[0]
         | ((s[1] as u64) << 8)
@@ -1689,107 +1715,107 @@ inline fn tm_scan_u64le(b: const u8[:], at: i64) -> u64 {
 }
 
 inline fn tm_find_hws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = tm_scan_u64le(cls, pos) & TM_SCAN_HWS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_HWS) == 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_HWS) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn tm_skip_hws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & TM_SCAN_HWS) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & TM_SCAN_HWS) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_HWS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_HWS) != 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_HWS) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn tm_find_bare(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = tm_scan_u64le(cls, pos) & TM_SCAN_BARE_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_BARE) == 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_BARE) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn tm_skip_bare(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & TM_SCAN_BARE) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & TM_SCAN_BARE) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_BARE_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_BARE) != 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_BARE) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn tm_find_nl(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = tm_scan_u64le(cls, pos) & TM_SCAN_NL_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_NL) == 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_NL) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn tm_skip_nl(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & TM_SCAN_NL) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & TM_SCAN_NL) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~tm_scan_u64le(cls, pos)) & TM_SCAN_NL_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & TM_SCAN_NL) != 0 {
+    while pos < clen && (cls[pos] & TM_SCAN_NL) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 

@@ -73,21 +73,21 @@ enum WtSym {
 inline fn wt_as_Span(s: WtSym) -> WtSym.Span {
     match s {
         Span v => v,
-        _ => abort("wt: expected WtSym.Span"),
+        _ => abort("wt"),
     }
 }
 
 inline fn wt_as_Node(s: WtSym) -> WtSym.Node {
     match s {
         Node v => v,
-        _ => abort("wt: expected WtSym.Node"),
+        _ => abort("wt"),
     }
 }
 
 inline fn wt_as_List(s: WtSym) -> WtSym.List {
     match s {
         List v => v,
-        _ => abort("wt: expected WtSym.List"),
+        _ => abort("wt"),
     }
 }
 
@@ -470,57 +470,58 @@ fn validate_wat_batch_par(src: const u8[:], starts: const u32[:], ends: const u3
     }
 }
 
-
-const wt_exca: i8[8] = [
-    -1, 1,
-    1, -1,
-    -2, 0,
-    0, 0,
-];
-let WT_EXCA_CAP = 8;
-
 let WT_PRIVATE = 57344;
 
-let WT_LAST = 18;
-
-const wt_pact: i16[16] = [
-    5, -32768, 5, -32768, -32768, 0, -32768, -32768, -4, -32768,
-    -32768, -32768, -32768, -32768, -32768, -32768,
+const wt_act_row: i8[16] = [
+    0, 8, 0, -5, -6, 16, -2, -7, 24, -3,
+    -4, -8, 0, 0, 0, 0,
 ];
 
-const wt_act: i8[32] = [
-    3, 4, 5, 11, 3, 4, 5, 7, 2, 3,
-    4, 5, 1, 8, 9, 6, 0, 10, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0,
+const wt_dact: i16[32] = [
+    -1, -1, -1, -1, 4, 5, 6, -1, 0, 32767, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6, 8,
+    0, 0, 0, 0, 4, 5, 6, 12,
 ];
 
-const wt_pgo: i8[4] = [
-    0, 8, 12, 13,
+const wt_dgoto_row: u8[16] = [
+    0, 4, 8, 4, 4, 12, 4, 4, 16, 4,
+    4, 4, 0, 0, 0, 0,
+];
+
+const wt_dgoto: u8[32] = [
+    0, 2, 1, 0, 0, 0, 0, 0, 0, 2, 6, 0,
+    0, 9, 0, 8, 0, 10, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 ];
 let WT_STATE_CAP = 16;
-let WT_ACT_CAP = 32;
-let WT_PGO_CAP = 4;
+let WT_DACT_CAP = 32;
+let WT_DGOTO_CAP = 32;
 
-const wt_r1: i8[16] = [
-    0, 2, 2, 3, 3, 1, 1, 1, 1, 0,
-    0, 0, 0, 0, 0, 0,
+const wt_prod: u32[16] = [
+    0, 16777728, 16777730, 16777985, 16777986, 16777473, 16777473, 16777474,
+    16777475, 0, 0, 0, 0, 0, 0, 0,
 ];
 let WT_PROD_CAP = 16;
 
-const wt_r2: i8[16] = [
-    0, 0, 2, 1, 2, 1, 1, 2, 3, 0,
-    0, 0, 0, 0, 0, 0,
+const wt_unit_lhs: u8[16] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const wt_chk: i16[16] = [
-    -32768, -2, -1, 4, 5, 6, -2, 7, -3, -1,
-    -1, 7, -32768, -32768, -32768, -32768,
-];
+enum WtAct {
+    None,
+    A1,
+    A2,
+    A3,
+    A4,
+    A5,
+    A6,
+    A7,
+    A8,
+}
 
-const wt_def: i8[16] = [
-    1, -2, 1, 5, 6, 0, 2, 7, 0, 3,
-    4, 8, 0, 0, 0, 0,
+const wt_act_kind: WtAct[16] = [
+    WtAct.None, WtAct.A1, WtAct.A2, WtAct.A3, WtAct.A4, WtAct.A5, WtAct.A6, WtAct.A7,
+    WtAct.A8, WtAct.None, WtAct.None, WtAct.None, WtAct.None, WtAct.None, WtAct.None, WtAct.None,
 ];
 
 const wt_tok1: i8[42] = [
@@ -550,12 +551,11 @@ struct WtErrorMessage {
 const wt_error_messages: WtErrorMessage[0] = [
 ];
 
-// parser for gooseyacc output
+// parser for gooseyacc output (row-deduplicated direct action & goto tables)
 
 const WT_DEBUG = false;
 let wt_error_verbose = true;
 
-let WT_FLAG = -32768;
 let WT_TOK_START = 4;
 
 fn wt_tokname(c: i32) -> u8[>..] {
@@ -588,41 +588,18 @@ fn wt_error_message(state: i32, lookahead: i32) -> u8[>..] {
 
     var expected: i32[..4] = [];
 
-    // Look for shiftable tokens.
-    let base: i32 = wt_pact[state % WT_STATE_CAP];
-    var tok: i32 = WT_TOK_START;
-    while tok - 1 < wt_toknames.len {
-        let n: i32 = base + tok;
-        if n >= 0 && n < WT_LAST {
-            let act_s: i32 = wt_act[n % WT_ACT_CAP];
-            if wt_chk[act_s % WT_STATE_CAP] == tok {
+    let ro: i32 = wt_act_row[(state as! u32) % WT_STATE_CAP];
+    if ro >= 0 {
+        var tok: u32 = WT_TOK_START;
+        while tok - 1 < wt_toknames.len {
+            let act: i32 = wt_dact[((ro as! u32) + tok) % WT_DACT_CAP];
+            if act != 0 && act != 32767 {
                 if expected.len == expected.cap {
                     return res;
                 }
-                expected.push(tok);
+                expected.push(tok as! i32);
             }
-        }
-        tok += 1;
-    }
-
-    if wt_def[state % WT_STATE_CAP] == -2 {
-        var i: u32 = 0;
-        while wt_exca[i % WT_EXCA_CAP] != -1 || wt_exca[(i + 1) % WT_EXCA_CAP] != state {
-            i += 2;
-        }
-        i += 2;
-        while wt_exca[i % WT_EXCA_CAP] >= 0 {
-            let etok: i32 = wt_exca[i % WT_EXCA_CAP];
-            if etok >= WT_TOK_START && wt_exca[(i + 1) % WT_EXCA_CAP] != 0 {
-                if expected.len == expected.cap {
-                    return res;
-                }
-                expected.push(etok);
-            }
-            i += 2;
-        }
-        if wt_exca[(i + 1) % WT_EXCA_CAP] != 0 {
-            return res;
+            tok += 1;
         }
     }
 
@@ -645,7 +622,7 @@ inline fn wt_lex1<L>(lex: L&) -> i32, i32, WtTok {
         tok = wt_tok1[ch];
     } else if ch <= 0 {
         tok = wt_tok1[0];
-    } else {
+    } else if wt_tok3.len > 1 {
         var i: u32 = 0;
         loop {
             let i1: u32 = i + 1;
@@ -679,55 +656,47 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     wt_vals.push(WtSym.Empty);
 
     loop {
-        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
-        let wt_sidx = wt_state % WT_STATE_CAP;
-        var wt_n: i32 = wt_pact[wt_sidx];
-        if wt_n > WT_FLAG {
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let wt_ro: i32 = wt_act_row[wt_state % WT_STATE_CAP];
+        var wt_n: i32 = 0;
+        if wt_ro < 0 {
+            wt_n = -wt_ro;
+        } else {
             if wt_char < 0 {
                 wt_char, wt_token, wt_lval = wt_lex1(lex);
             }
-            wt_n += wt_token;
-            if wt_n >= 0 && wt_n < WT_LAST {
-                let wt_act_s: u32 = (wt_act[wt_n % WT_ACT_CAP] as! u32);
-                if wt_chk[wt_act_s % WT_STATE_CAP] == wt_token {
-                    wt_char = -1;
-                    wt_token = -1;
-                    wt_state = wt_act_s;
-                    if wt_errflag > 0 {
-                        wt_errflag -= 1;
+            let wt_a: i32 = wt_dact[((wt_ro as! u32) + (wt_token as! u32)) % WT_DACT_CAP];
+            if wt_a > 0 {
+                if wt_a == 32767 {
+                    return 0;
+                }
+                wt_char = -1;
+                wt_token = -1;
+                var wt_ns: u32 = (wt_a - 1) as! u32;
+                let wt_ul0: u32 = wt_unit_lhs[wt_ns % WT_STATE_CAP];
+                if wt_ul0 != 0 {
+                    let wt_gr: u32 = wt_dgoto_row[wt_state % WT_STATE_CAP];
+                    wt_ns = wt_dgoto[(wt_gr + wt_ul0) % WT_DGOTO_CAP];
+                    loop {
+                        let wt_ul: u32 = wt_unit_lhs[wt_ns % WT_STATE_CAP];
+                        if wt_ul == 0 { break; }
+                        wt_ns = wt_dgoto[(wt_gr + wt_ul) % WT_DGOTO_CAP];
                     }
-                    wt_states.push(wt_state as! u16);                    wt_vals.push(match wt_lval {
+                }
+                wt_state = wt_ns;
+                if wt_errflag > 0 {
+                    wt_errflag -= 1;
+                }
+                wt_states.push(wt_state as! u16);                    wt_vals.push(match wt_lval {
                         Empty => WtSym.Empty,
                         Span v => WtSym.Span { start: v.start, len: v.len },
-                    });                    continue;
+                    });                let wt_ro2: i32 = wt_act_row[wt_state % WT_STATE_CAP];
+                if wt_ro2 >= 0 {
+                    continue;
                 }
-            }
-        }
-
-        // default state action
-        wt_n = wt_def[wt_sidx];
-        if wt_n == -2 {
-            if wt_char < 0 {
-                wt_char, wt_token, wt_lval = wt_lex1(lex);
-            }
-            var wt_xi: u32 = 0;
-            loop {
-                if wt_exca[wt_xi % WT_EXCA_CAP] == -1 && wt_exca[(wt_xi + 1) % WT_EXCA_CAP] == (wt_state as! i32) {
-                    break;
-                }
-                wt_xi += 2;
-            }
-            wt_xi += 2;
-            loop {
-                wt_n = wt_exca[wt_xi % WT_EXCA_CAP];
-                if wt_n < 0 || wt_n == wt_token {
-                    break;
-                }
-                wt_xi += 2;
-            }
-            wt_n = wt_exca[(wt_xi + 1) % WT_EXCA_CAP];
-            if wt_n < 0 {
-                return 0;
+                wt_n = -wt_ro2;
+            } else {
+                wt_n = -wt_a;
             }
         }
 
@@ -741,11 +710,11 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 var wt_recovered = false;
                 while wt_states.len > 0 {
                     let wt_top_s: u32 = wt_states[wt_states.len - 1];
-                    let wt_en: i32 = wt_pact[wt_top_s % WT_STATE_CAP] + WT_ERR_CODE;
-                    if wt_en >= 0 && wt_en < WT_LAST {
-                        let wt_es: u32 = (wt_act[wt_en % WT_ACT_CAP] as! u32);
-                        if wt_chk[wt_es % WT_STATE_CAP] == WT_ERR_CODE {
-                            wt_state = wt_es;
+                    let wt_ero: i32 = wt_act_row[wt_top_s % WT_STATE_CAP];
+                    if wt_ero >= 0 {
+                        let wt_ea: i32 = wt_dact[((wt_ero as! u32) + (WT_ERR_CODE as! u32)) % WT_DACT_CAP];
+                        if wt_ea > 0 && wt_ea != 32767 {
+                            wt_state = (wt_ea - 1) as! u32;
                             wt_states.push(wt_state as! u16);
                             wt_vals.push(wt_val);
                             wt_recovered = true;
@@ -770,50 +739,63 @@ fn wt_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         }
 
         // reduction by production wt_n
-        let wt_nt: i32 = wt_n;
-        let wt_ridx = (wt_nt as! u32) % WT_PROD_CAP;
-        let wt_rhs_len: i64 = wt_r2[wt_ridx];
-        let wt_base: i64 = wt_vals.len - wt_rhs_len - 1;
-        assert(wt_base >= 0 && wt_base < wt_states.len && wt_base < wt_vals.len);
-        var wt_set_val = true;
-        {
+        let wt_ridx: u32 = (wt_n as! u32) % WT_PROD_CAP;
+        let wt_p: u32 = wt_prod[wt_ridx];
+        let wt_rhs_len: u32 = wt_p & 255;
+        let wt_base: u32 = (wt_vals.len as! u32) - wt_rhs_len - 1;
+        assert(wt_base < wt_states.len && wt_base < wt_vals.len);
+        var wt_set_val = false;
+        if (wt_p & 0x1000000) != 0 {
+            wt_set_val = true;
             let wt_v = wt_vals[wt_base..];
+            let wt_actk = wt_act_kind[wt_ridx];
 
-        match wt_nt {
+        match wt_actk {
 
-        1 => { wt_val = WtSym.List { head: null, n: 0 }; },
-        2 => { assert(wt_v.len > 2);
+        A1 => { wt_val = WtSym.List { head: null, n: 0 }; },
+        A2 => { assert(wt_v.len > 2);
                 ctx.forms += 1;
                 ctx.roots.push(wt_as_Node(wt_v[1]).r);
                 wt_val = WtSym.List { head: wt_as_Node(wt_v[1]).r, n: wt_as_List(wt_v[2]).n + 1 };
             },
-        3 => { assert(wt_v.len > 1); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[1]).r, next: null }), n: 1 }; },
-        4 => { assert(wt_v.len > 2); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[2]).r, next: wt_as_List(wt_v[1]).head }), n: wt_as_List(wt_v[1]).n + 1 }; },
-        5 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Atom { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
-        6 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Str { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
-        7 => { wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }; },
-        8 => { assert(wt_v.len > 2); wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: wt_as_List(wt_v[2]).head, count: wt_as_List(wt_v[2]).n }) }; },
-        _ => { if wt_rhs_len == 0 { wt_val = WtSym.Empty; } else { wt_set_val = false; } },
+        A3 => { assert(wt_v.len > 1); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[1]).r, next: null }), n: 1 }; },
+        A4 => { assert(wt_v.len > 2); wt_val = WtSym.List { head: ctx.nodes.push(WatNode.Elem { item: wt_as_Node(wt_v[2]).r, next: wt_as_List(wt_v[1]).head }), n: wt_as_List(wt_v[1]).n + 1 }; },
+        A5 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Atom { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
+        A6 => { assert(wt_v.len > 1); ctx.atoms += 1; wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.Str { start: wt_as_Span(wt_v[1]).start, len: wt_as_Span(wt_v[1]).len }) }; },
+        A7 => { wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: null, count: 0 }) }; },
+        A8 => { assert(wt_v.len > 2); wt_val = WtSym.Node { r: ctx.nodes.push(WatNode.List { first: wt_as_List(wt_v[2]).head, count: wt_as_List(wt_v[2]).n }) }; },
+        _ => {},
     }
+        } else if wt_rhs_len == 0 {
+            wt_val = WtSym.Empty;
+            wt_set_val = true;
         }
 
-        // consult goto table (check-free .rodata loads via power-of-2 mask)
-        let wt_lhs: u32 = (wt_r1[wt_ridx] as! u32);
-        let wt_g: u32 = (wt_pgo[wt_lhs % WT_PGO_CAP] as! u32);
-        let wt_j: u32 = wt_g + wt_states[wt_base] + 1;
-        if wt_j >= WT_LAST {
-            wt_state = (wt_act[wt_g % WT_ACT_CAP] as! u32);
-        } else {
-            wt_state = (wt_act[wt_j % WT_ACT_CAP] as! u32);
-            if wt_chk[wt_state % WT_STATE_CAP] != -(wt_lhs as i64) {
-                wt_state = (wt_act[wt_g % WT_ACT_CAP] as! u32);
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let wt_lhs: u32 = (wt_p >> 8) & 65535;
+        let wt_base_s: u32 = wt_states[wt_base];
+        let wt_gr: u32 = wt_dgoto_row[wt_base_s % WT_STATE_CAP];
+        wt_state = wt_dgoto[(wt_gr + wt_lhs) % WT_DGOTO_CAP];
+        loop {
+            let wt_ul: u32 = wt_unit_lhs[wt_state % WT_STATE_CAP];
+            if wt_ul != 0 {
+                wt_state = wt_dgoto[(wt_gr + wt_ul) % WT_DGOTO_CAP];
+                continue;
             }
+            if wt_char < 0 { break; }
+            let wt_nro: i32 = wt_act_row[wt_state % WT_STATE_CAP];
+            if wt_nro < 0 { break; }
+            let wt_na: i32 = wt_dact[((wt_nro as! u32) + (wt_token as! u32)) % WT_DACT_CAP];
+            if wt_na >= 0 { break; }
+            let wt_np: u32 = wt_prod[((-wt_na) as! u32) % WT_PROD_CAP];
+            if (wt_np & 0x10000FF) != 1 { break; }
+            wt_state = wt_dgoto[(wt_gr + ((wt_np >> 8) & 65535)) % WT_DGOTO_CAP];
         }
         if wt_rhs_len == 0 {
             wt_states.push(wt_state as! u16);
             wt_vals.push(wt_val);
         } else {
-            let wt_top: i64 = wt_base + 1;
+            let wt_top: u32 = wt_base + 1;
             assert(wt_top < wt_states.len && wt_top < wt_vals.len);
             wt_states[wt_top] = wt_state as! u16;
             if wt_set_val {
@@ -850,7 +832,7 @@ fn wt_scan_build_par(src: const u8[:], cls: distinct u8[:]) {
     }
 }
 
-inline fn wt_scan_u64le(b: const u8[:], at: i64) -> u64 {
+inline fn wt_scan_u64le(b: const u8[:], at: u32) -> u64 {
     let s = b[at..at + 8];
     s[0]
         | ((s[1] as u64) << 8)
@@ -863,38 +845,38 @@ inline fn wt_scan_u64le(b: const u8[:], at: i64) -> u64 {
 }
 
 inline fn wt_find_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    let lim = cls.len - 8;
-    while pos <= lim {
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    while pos + 8 <= clen {
         let w = wt_scan_u64le(cls, pos) & WT_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & WT_SCAN_WS) == 0 {
+    while pos < clen && (cls[pos] & WT_SCAN_WS) == 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn wt_skip_ws(cls: const u8[:], start: u32) -> u32 {
-    var pos: i64 = start;
-    if pos < cls.len && (cls[pos] & WT_SCAN_WS) == 0 {
-        return pos as! u32;
+    var pos: u32 = start;
+    let clen: u32 = cls.len as! u32;
+    if pos < clen && (cls[pos] & WT_SCAN_WS) == 0 {
+        return pos;
     }
-    let lim = cls.len - 8;
-    while pos <= lim {
+    while pos + 8 <= clen {
         let w = (~wt_scan_u64le(cls, pos)) & WT_SCAN_WS_8;
         if w != 0 {
-            return (pos + (ctz(w) >> 3)) as! u32;
+            return pos + ((ctz(w) >> 3) as! u32);
         }
         pos += 8;
     }
-    while pos < cls.len && (cls[pos] & WT_SCAN_WS) != 0 {
+    while pos < clen && (cls[pos] & WT_SCAN_WS) != 0 {
         pos += 1;
     }
-    return pos as! u32;
+    return pos;
 }
 
 inline fn wt_tok_as_Span(s: WtTok) -> WtTok.Span {
