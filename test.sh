@@ -75,8 +75,9 @@ grep -q "0 LL(1) conflicts" out/wat.output
 run_contrib lua      lua  lua
 run_contrib c        c    c
 run_contrib pgsql    pg   pg
+run_contrib graphviz gv   graphviz
 
-echo "==> Testing all 9 contrib packages imported together"
+echo "==> Testing all 10 contrib packages imported together"
 "$GOOSE" check contrib/test_packages.goose
 "$GOOSE" build --stack-reserve 64M -o out/test_packages contrib/test_packages.goose
 ./out/test_packages

@@ -1,4 +1,4 @@
-// Integration test importing all 9 pre-compiled contrib Goose packages simultaneously
+// Integration test importing all 10 pre-compiled contrib Goose packages simultaneously
 // alongside stdlib `json` to verify zero namespace/symbol collisions, navigable ASTs,
 // enum tags, zero mutable globals, and `to_bytes` / `from_bytes` binary serialization.
 import std;
@@ -12,6 +12,7 @@ import gooseyacc_wat from "./gooseyacc-wat";
 import gooseyacc_lua from "./gooseyacc-lua";
 import gooseyacc_c from "./gooseyacc-c";
 import gooseyacc_pgsql from "./gooseyacc-pgsql";
+import gooseyacc_graphviz from "./gooseyacc-graphviz";
 
 struct Point { x: i64, y: i64 }
 
@@ -167,5 +168,19 @@ fn main() {
     let prest, prok = from_bytes<gooseyacc_pgsql::Expr..[>..]>(to_bytes(pd.nodes));
     assert(prok && prest.len == pd.nodes.len);
 
-    print("all 9 contrib Goose packages imported and verified together!");
+    // 10. gooseyacc_graphviz (Graphviz DOT, %scan SIMD + HTML labels + par_walk_dot + from_bytes)
+    let dotsrc = "strict digraph G { a:p1:ne -> { b c } [label=<<B>ok</B>>]; }";
+    var gvd = gooseyacc_graphviz::DotDoc { .. };
+    let gvok, _ = gooseyacc_graphviz::parse_dot(dotsrc, gvd);
+    assert(gvok && gvd.roots.len == 1);
+    let gvr = gooseyacc_graphviz::dot_root(gvd);
+    assert(gvr != null);
+    if gvr { assert(gooseyacc_graphviz::walk_dot(gvr) > 0); }
+    var gvw: u64[1] = [0];
+    gooseyacc_graphviz::par_walk_dot(gvd.roots, gvw);
+    assert(gvw[0] > 0);
+    let gvrest, gvrok = from_bytes<gooseyacc_graphviz::DotNode..[>..]>(to_bytes(gvd.nodes));
+    assert(gvrok && gvrest.len == gvd.nodes.len);
+
+    print("all 10 contrib Goose packages imported and verified together!");
 }
