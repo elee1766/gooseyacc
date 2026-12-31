@@ -546,6 +546,26 @@ fn is_type_starter_tok(src: const u8[:], p: i64) -> bool {
     return is_id_start(c);
 }
 
+fn is_linear_next_tok(src: const u8[:], scan: const u8[:], p: i64, allow_lparen: bool) -> bool {
+    if p >= src.len { return false; }
+    let c = src[p];
+    if allow_lparen && c == '(' { return true; }
+    if c == ':' && p + 1 < src.len && src[p + 1] == ':' { return true; }
+    if !is_id_start(c) { return false; }
+    var e = p + 1;
+    if scan.len == src.len {
+        e = gs_skip_ident_cont(scan, e as! u32);
+    } else {
+        while e < src.len && is_id_cont(src[e]) { e += 1; }
+    }
+    let tk = lookup_keyword(src[p..e]);
+    return tk == IDENT || tk == KW_CONST
+        || tk == KW_TBOOL || tk == KW_TVARINT
+        || tk == KW_TI8 || tk == KW_TI16 || tk == KW_TI32 || tk == KW_TI64
+        || tk == KW_TU8 || tk == KW_TU16 || tk == KW_TU32 || tk == KW_TU64
+        || tk == KW_TF32 || tk == KW_TF64;
+}
+
 // Skip spaces, newlines, // comments, and nested /* ... */ block comments.
 fn skip_ws_comments(src: const u8[:], scan: const u8[:], p0: i64) -> i64 {
     let n = src.len;
@@ -786,8 +806,14 @@ struct GooseLex {
     fn_sig_clause:   i32      = 0, // 0=none, 1=in requires expr, 2=in ensures expr
     pending_coro:    bool     = false,
     coro_depth:      i32      = -1, // brace_depth outside enclosing coro fn (-1 = not in coro)
-    in_struct_hdr:   bool     = false,
-    has_err:         bool     = false,
+    in_struct_hdr:      bool     = false,
+    in_enum_hdr:        bool     = false,
+    struct_body_mask:   u64      = 0,
+    enum_body_mask:     u64      = 0,
+    in_var_ty:          bool     = false,
+    in_fn_lit_params:   bool     = false,
+    prev_bang_after_as: bool     = false,
+    has_err:            bool     = false,
     err_pos:         i64      = 0,
     err_msg:         u8[..128]= "",
 }
@@ -909,13 +935,32 @@ fn lex(l: GooseLex&) -> i32, GsTok {
                         l.ret_depths.pop();
                     }
                 }
-            } else if word == "distinct" && l.prev_tok == ':' && is_type_starter_tok(src, skip_ws_comments(src, scan, p)) {
+            } else if word == "distinct" && l.prev_tok == ':' && is_linear_next_tok(src, scan, skip_ws_comments(src, scan, p), false) {
                 tok = KW_DISTINCT;
-            } else if word == "linear" && is_type_starter_tok(src, skip_ws_comments(src, scan, p))
-                && (l.prev_tok == ':' || l.prev_tok == ARROW || l.prev_tok == KW_AS || l.prev_tok == '!'
-                    || l.prev_tok == '=' || l.prev_tok == ',' || l.prev_tok == '(' || l.prev_tok == TY_LT
-                    || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG) {
-                tok = KW_LINEAR;
+            } else if word == "linear" {
+                let ap = skip_ws_comments(src, scan, p);
+                if is_linear_next_tok(src, scan, ap, true) {
+                    let is_lp = ap < n && src[ap] == '(';
+                    let is_as_bang = l.prev_tok == '!' && l.prev_bang_after_as;
+                    if !is_lp {
+                        if l.prev_tok == ':' || l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang
+                            || (l.prev_tok == '=' && l.in_type_alias)
+                            || l.prev_tok == ',' || l.prev_tok == '(' || l.prev_tok == TY_LT
+                            || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG {
+                            tok = KW_LINEAR;
+                        }
+                    } else {
+                        let in_struct_or_enum = l.brace_depth < 64 && ((l.struct_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
+                        let in_fn_sig_ty = l.in_fn_sig_depth == l.brace_depth && l.fn_sig_clause == 0;
+                        if l.prev_tok == ARROW || l.prev_tok == KW_AS || is_as_bang || l.prev_tok == TY_LT
+                            || l.prev_tok == KW_DISTINCT || l.prev_tok == KW_YIELD_SIG || l.prev_tok == KW_RESUME_SIG
+                            || (l.prev_tok == '=' && l.in_type_alias)
+                            || (l.prev_tok == ':' && (l.in_var_ty || in_fn_sig_ty || l.in_fn_lit_params || in_struct_or_enum))
+                            || ((l.prev_tok == ',' || l.prev_tok == '(') && (l.in_type_alias || l.angle_depth > 0 || in_fn_sig_ty || l.in_var_ty)) {
+                            tok = KW_LINEAR;
+                        }
+                    }
+                }
             } else if word == "upto"
                 && (l.prev_tok == KW_TU8 || l.prev_tok == KW_TU16 || l.prev_tok == KW_TU32 || l.prev_tok == KW_TU64) {
                 tok = KW_UPTO;
@@ -936,7 +981,10 @@ fn lex(l: GooseLex&) -> i32, GsTok {
 
         if tok == KW_IMPORT { l.in_import = true; }
         else if tok == KW_TYPE { l.in_type_alias = true; }
-        else if tok == KW_STRUCT || tok == KW_ENUM { l.in_struct_hdr = true; }
+        else if tok == KW_STRUCT { l.in_struct_hdr = true; }
+        else if tok == KW_ENUM { l.in_struct_hdr = true; l.in_enum_hdr = true; }
+        else if tok == KW_LET || tok == KW_VAR { l.in_var_ty = true; }
+        else if tok == KW_IN { l.in_var_ty = false; }
         else if tok == KW_RETURN {
             let cur_d = l.paren_depth + l.bracket_depth + l.brace_depth;
             if l.ret_depths.len < 32 { l.ret_depths.push(cur_d); }
@@ -1114,9 +1162,22 @@ fn lex(l: GooseLex&) -> i32, GsTok {
                 if l.coro_depth < 0 { l.coro_depth = l.brace_depth; }
             }
         }
+        let was_struct_hdr = l.in_struct_hdr;
+        let was_enum_hdr = l.in_enum_hdr;
+        let in_enum_body = l.brace_depth < 64 && ((l.enum_body_mask & ((1 as! u64) << (l.brace_depth as! u64))) != 0);
         l.in_struct_hdr = false;
+        l.in_enum_hdr = false;
+        l.in_var_ty = false;
         l.brace_depth += 1;
+        if l.brace_depth < 64 {
+            let bit = (1 as! u64) << (l.brace_depth as! u64);
+            if was_struct_hdr || in_enum_body { l.struct_body_mask |= bit; }
+            else { l.struct_body_mask &= ~bit; }
+            if was_enum_hdr { l.enum_body_mask |= bit; }
+            else { l.enum_body_mask &= ~bit; }
+        }
         if is_fn_val_lbrace(src, scan, p) {
+            l.in_fn_lit_params = true;
             l.prev_tok = LBRACE_FN;
             return LBRACE_FN, GsTok.Empty;
         }
@@ -1125,7 +1186,13 @@ fn lex(l: GooseLex&) -> i32, GsTok {
     }
     if c == '}' {
         l.pos = p + 1;
+        if l.brace_depth < 64 {
+            let bit = (1 as! u64) << (l.brace_depth as! u64);
+            l.struct_body_mask &= ~bit;
+            l.enum_body_mask &= ~bit;
+        }
         if l.brace_depth > 0 { l.brace_depth -= 1; }
+        l.in_fn_lit_params = false;
         if l.coro_depth >= 0 && l.brace_depth <= l.coro_depth {
             l.coro_depth = -1;
         }
@@ -1160,6 +1227,9 @@ fn lex(l: GooseLex&) -> i32, GsTok {
         l.in_import = false;
         l.in_type_alias = false;
         l.in_struct_hdr = false;
+        l.in_enum_hdr = false;
+        l.in_var_ty = false;
+        l.in_fn_lit_params = false;
         if l.in_fn_sig_depth == l.brace_depth {
             l.in_fn_sig_depth = -1;
             l.fn_sig_clause = 0;
@@ -1191,17 +1261,20 @@ fn lex(l: GooseLex&) -> i32, GsTok {
             l.pos = p + 2; l.prev_tok = DOTDOT; return DOTDOT, GsTok.Empty;
         }
         if p + 1 < n && src[p + 1] == '=' {
-            l.pos = p + 2; l.prev_tok = DOTASSIGN; return DOTASSIGN, GsTok.Empty;
+            l.pos = p + 2; l.in_var_ty = false; l.prev_tok = DOTASSIGN; return DOTASSIGN, GsTok.Empty;
         }
         l.pos = p + 1; l.prev_tok = '.'; return '.', GsTok.Empty;
     }
     if c == '=' {
         if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = EQ; return EQ, GsTok.Empty; }
-        if p + 1 < n && src[p + 1] == '>' { l.pos = p + 2; l.prev_tok = FATARROW; return FATARROW, GsTok.Empty; }
-        l.pos = p + 1; l.prev_tok = '='; return '=', GsTok.Empty;
+        if p + 1 < n && src[p + 1] == '>' {
+            l.pos = p + 2; l.in_var_ty = false; l.in_fn_lit_params = false; l.prev_tok = FATARROW; return FATARROW, GsTok.Empty;
+        }
+        l.pos = p + 1; l.in_var_ty = false; l.prev_tok = '='; return '=', GsTok.Empty;
     }
     if c == '!' {
         if p + 1 < n && src[p + 1] == '=' { l.pos = p + 2; l.prev_tok = NEQ; return NEQ, GsTok.Empty; }
+        l.prev_bang_after_as = l.prev_tok == KW_AS;
         l.pos = p + 1; l.prev_tok = '!'; return '!', GsTok.Empty;
     }
     if c == '-' {

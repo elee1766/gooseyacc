@@ -81,20 +81,43 @@ fn load_manifest(manifest_path: const u8[:], blob: u8[>..]&, starts: i64[>..]&, 
 fn main() {
     let argv = args();
     if argv.len >= 3 && argv[1] == "--validate" {
-        var src: u8[>..] = [];
-        guard read_file(argv[2], src) else {
-            write_stderr("cannot read file\n");
-            exit(2);
+        var failed: i64 = 0;
+        var total_nodes: i64 = 0;
+        var total_decls: i64 = 0;
+        for fi in 2..argv.len {
+            var src: u8[>..] = [];
+            guard read_file(argv[fi], src) else {
+                write_stderr("cannot read file: ");
+                write_stderr(argv[fi]);
+                write_stderr("\n");
+                exit(2);
+            }
+            var ast = gooseyacc_goose::GooseAst { .. };
+            let ok, err = gooseyacc_goose::parse_goose(src, ast);
+            if !ok {
+                if argv.len == 3 {
+                    write_stderr("ERR: ");
+                    write_stderr(err);
+                    write_stderr("\n");
+                } else {
+                    write_stderr("FAIL ");
+                    write_stderr(argv[fi]);
+                    write_stderr(": ");
+                    write_stderr(err);
+                    write_stderr("\n");
+                }
+                failed += 1;
+            } else {
+                total_nodes += ast.nodes.len;
+                total_decls += ast.decls;
+            }
         }
-        var ast = gooseyacc_goose::GooseAst { .. };
-        let ok, err = gooseyacc_goose::parse_goose(src, ast);
-        if !ok {
-            write_stderr("ERR: ");
-            write_stderr(err);
-            write_stderr("\n");
-            exit(1);
+        if failed > 0 { exit(1); }
+        if argv.len == 3 {
+            print("OK nodes=", total_nodes, " decls=", total_decls, "\n");
+        } else {
+            print("OK files=", argv.len - 2, " nodes=", total_nodes, " decls=", total_decls, "\n");
         }
-        print("OK nodes=", ast.nodes.len, " decls=", ast.decls, "\n");
         return;
     }
 

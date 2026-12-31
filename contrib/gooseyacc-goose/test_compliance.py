@@ -28,6 +28,7 @@ VALID_CASES = [
     ("break_return", "fn f() { loop { match 1 { _ => break return } } }"),
     ("trailing_block_cast", "fn f() { let a = h.pop() { a, b => a < b } as i64; let ok = each(t) { x => x } == -1; }"),
     ("relative_and_index", "struct S { a: Node&<u32 in pool.items>?, i: u32 in? pool.items, j: u32 upto pool.items }"),
+    ("linear_contextual", "type RunH = linear (u8[:])&;\nstruct LinS { h: linear (u8[:])& }\nenum LinE { V { h: linear (u8[:])& } }\nfn linear(x: f32) -> f32 { x }\nfn use_lin(c: float4) -> float4 {\n    var t = linear(c.x);\n    t = linear(c.y);\n    let b = !linear(c.z) > 0.0;\n    let s = S { color: linear(c.w) };\n    let _ = b; let _ = s; let _ = t;\n    float4 { linear(c.x), linear(c.y), linear(c.z), c.w }\n}"),
 ]
 
 INVALID_CASES = [
