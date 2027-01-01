@@ -128,19 +128,19 @@ enum JmTok {
     Num { v: i64 },
 }
 
-let UNQUOTED_IDENT = 57346;
-let QUOTED_IDENT = 57347;
-let RAW_STRING = 57348;
-let LITERAL = 57349;
-let NUMBER = 57350;
-let FLATTEN = 57351;
-let FILTER = 57352;
-let OR = 57353;
-let AND = 57354;
-let EQ = 57355;
-let NE = 57356;
-let LE = 57357;
-let GE = 57358;
+const UNQUOTED_IDENT = 57346;
+const QUOTED_IDENT = 57347;
+const RAW_STRING = 57348;
+const LITERAL = 57349;
+const NUMBER = 57350;
+const FLATTEN = 57351;
+const FILTER = 57352;
+const OR = 57353;
+const AND = 57354;
+const EQ = 57355;
+const NE = 57356;
+const LE = 57357;
+const GE = 57358;
 
 const jm_toknames: const u8[:][32] = [
     "$end",
@@ -642,58 +642,36 @@ const jm_dact: i16[2048] = [
     0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const jm_dgoto_row: u16[128] = [
-    0, 14, 14, 28, 42, 14, 14, 14, 14, 14,
-    14, 14, 56, 70, 84, 14, 98, 14, 112, 126,
-    140, 154, 168, 182, 196, 210, 224, 238, 14, 252,
-    14, 266, 14, 280, 14, 14, 14, 14, 14, 14,
-    14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
-    14, 14, 14, 14, 14, 14, 14, 294, 308, 14,
-    14, 14, 14, 14, 14, 14, 14, 322, 14, 14,
-    336, 350, 14, 364, 14, 14, 14, 14, 14, 14,
-    378, 14, 14, 14, 14, 14, 14, 14, 392, 14,
-    14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
-    14, 406, 14, 14, 14, 14, 14, 14, 0, 0,
+const jm_dgoto_row: u8[128] = [
+    34, 0, 0, 1, 49, 0, 0, 0, 0, 0,
+    0, 0, 57, 8, 24, 0, 60, 0, 68, 71,
+    79, 82, 90, 93, 101, 104, 112, 1, 0, 4,
+    0, 115, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 21, 37, 0,
+    0, 0, 0, 0, 0, 0, 0, 123, 0, 0,
+    9, 126, 0, 134, 0, 0, 0, 0, 0, 0,
+    12, 0, 0, 0, 0, 0, 0, 0, 46, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 137, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const jm_dgoto: u8[512] = [
-    0, 1, 2, 5, 3, 0, 0, 0, 0, 6, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 32, 5, 3, 0,
-    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 34, 5,
-    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 36, 0, 35, 0, 0,
-    0, 0, 41, 5, 3, 0, 0, 40, 0, 6, 38, 0,
-    0, 0, 0, 0, 43, 5, 3, 0, 0, 0, 0, 6,
-    0, 0, 0, 0, 0, 0, 44, 5, 3, 0, 0, 0,
-    0, 6, 0, 0, 0, 0, 0, 0, 45, 5, 3, 0,
-    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 46, 5,
-    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
-    47, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
-    0, 0, 48, 5, 3, 0, 0, 0, 0, 6, 0, 0,
-    0, 0, 0, 0, 49, 5, 3, 0, 0, 0, 0, 6,
-    0, 0, 0, 0, 0, 0, 50, 5, 3, 0, 0, 0,
-    0, 6, 0, 0, 0, 0, 0, 0, 51, 5, 3, 0,
-    0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 52, 5,
-    3, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 53, 0, 0, 0, 54, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 61, 0, 0, 0, 0,
-    0, 0, 0, 0, 62, 5, 3, 0, 0, 0, 0, 6,
-    0, 0, 0, 0, 0, 0, 66, 5, 3, 0, 0, 0,
-    65, 6, 0, 0, 63, 64, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 36, 0, 81, 0, 0, 0, 0, 41, 5,
-    3, 0, 0, 0, 0, 6, 82, 0, 0, 0, 0, 0,
-    89, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 0, 0,
-    0, 0, 0, 0, 91, 5, 3, 0, 0, 0, 0, 6,
-    0, 0, 0, 0, 0, 0, 92, 5, 3, 0, 0, 0,
-    0, 6, 0, 0, 0, 0, 0, 0, 66, 5, 3, 0,
-    0, 0, 65, 6, 0, 0, 97, 64, 0, 0, 66, 5,
-    3, 0, 0, 0, 100, 6, 0, 0, 0, 0, 0, 0,
-    106, 5, 3, 0, 0, 0, 0, 6, 0, 0, 0, 0,
+const jm_dgoto: u8[256] = [
+    0, 0, 66, 5, 3, 0, 53, 28, 65, 6, 54, 61,
+    63, 64, 66, 5, 3, 36, 90, 35, 65, 6, 0, 0,
+    97, 64, 41, 5, 3, 0, 36, 40, 81, 6, 38, 1,
+    2, 5, 3, 41, 5, 3, 0, 6, 0, 0, 6, 82,
+    66, 5, 3, 32, 5, 3, 100, 6, 0, 0, 6, 34,
+    5, 3, 43, 5, 3, 0, 6, 0, 0, 6, 44, 5,
+    3, 45, 5, 3, 0, 6, 0, 0, 6, 46, 5, 3,
+    47, 5, 3, 0, 6, 0, 0, 6, 48, 5, 3, 49,
+    5, 3, 0, 6, 0, 0, 6, 50, 5, 3, 51, 5,
+    3, 0, 6, 0, 0, 6, 52, 5, 3, 62, 5, 3,
+    0, 6, 0, 0, 6, 89, 5, 3, 91, 5, 3, 0,
+    6, 0, 0, 6, 92, 5, 3, 106, 5, 3, 0, 6,
+    0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -701,11 +679,12 @@ const jm_dgoto: u8[512] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
 ];
 let JM_STATE_CAP = 128;
 let JM_DACT_CAP = 2048;
-let JM_DGOTO_CAP = 512;
+let JM_DGOTO_CAP = 256;
 
 const jm_prod: u32[64] = [
     0, 16777473, 513, 16777730, 16777731, 16777731, 16777731, 16777731,
@@ -785,7 +764,7 @@ const jm_act_kind: JmAct[64] = [
     JmAct.A38, JmAct.A39, JmAct.None, JmAct.A35, JmAct.A36, JmAct.None, JmAct.A40, JmAct.None,
 ];
 
-const jm_tok1: i8[126] = [
+const jm_tok1: i8[128] = [
     1, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
@@ -798,13 +777,15 @@ const jm_tok1: i8[126] = [
     3, 28, 3, 29, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 26, 17, 27,
+    3, 3, 3, 26, 17, 27, 3, 3,
 ];
+let JM_TOK1_CAP = 128;
 
-const jm_tok2: i8[15] = [
+const jm_tok2: i8[16] = [
     2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-    12, 13, 14, 15, 16,
+    12, 13, 14, 15, 16, 0,
 ];
+let JM_TOK2_CAP = 16;
 
 
 const jm_tok3: i8[1] = [
@@ -883,14 +864,15 @@ fn jm_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-inline fn jm_lex1<L>(lex: L&) -> i32, i32, JmTok {
+inline fn jm_lex1<L>(lex: L&) -> i32, JmTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
-    if ch >= JM_PRIVATE && ch < JM_PRIVATE + jm_tok2.len {
-        tok = jm_tok2[ch - JM_PRIVATE];
-    } else if ch > 0 && ch < jm_tok1.len {
-        tok = jm_tok1[ch];
-    } else if ch <= 0 {
+    let u: u32 = (ch as! u32) - (JM_PRIVATE as! u32);
+    if u < jm_tok2.len {
+        tok = jm_tok2[u % JM_TOK2_CAP];
+    } else if (ch as! u32) < jm_tok1.len {
+        tok = jm_tok1[(ch as! u32) % JM_TOK1_CAP];
+    } else if ch < 0 {
         tok = jm_tok1[0];
     } else if jm_tok3.len > 1 {
         var i: u32 = 0;
@@ -910,7 +892,7 @@ inline fn jm_lex1<L>(lex: L&) -> i32, i32, JmTok {
     const if JM_DEBUG {
         print("lex ", jm_tokname(tok), "(", ch, ")");
     }
-    return ch, tok, lval;
+    return tok, lval;
 }
 
 fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
@@ -919,30 +901,28 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var jm_val: JmSym = JmSym.Empty;
     var jm_lval: JmTok = JmTok.Empty;
     var jm_state: u32 = 0;
-    var jm_char: i32 = -1;
     var jm_token: i32 = -1;
-    var jm_errflag: i32 = 0;     if false { jm_vals.push(JmSym.Node { r: ctx.nodes.push(JmNode.Current) }); } 
+    var jm_errflag: u32 = 0;
     jm_states.push(0);
-    jm_vals.push(JmSym.Empty);
+    jm_vals.push(JmSym.Empty);     if false { jm_vals.push(JmSym.Node { r: ctx.nodes.push(JmNode.Current) }); } 
 
     loop {
         // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
         let jm_ro: i32 = jm_act_row[jm_state % JM_STATE_CAP];
-        var jm_n: i32 = 0;
+        var jm_n: u32 = 0;
         if jm_ro < 0 {
-            jm_n = -jm_ro;
+            jm_n = (0 as! u32) - (jm_ro as! u32);
         } else {
-            if jm_char < 0 {
-                jm_char, jm_token, jm_lval = jm_lex1(lex);
+            if jm_token < 0 {
+                jm_token, jm_lval = jm_lex1(lex);
             }
             let jm_a: i32 = jm_dact[((jm_ro as! u32) + (jm_token as! u32)) % JM_DACT_CAP];
             if jm_a > 0 {
                 if jm_a == 32767 {
                     return 0;
                 }
-                jm_char = -1;
                 jm_token = -1;
-                var jm_ns: u32 = (jm_a - 1) as! u32;
+                var jm_ns: u32 = (jm_a as! u32) - 1;
                 let jm_ul0: u32 = jm_unit_lhs[jm_ns % JM_STATE_CAP];
                 if jm_ul0 != 0 {
                     let jm_gr: u32 = jm_dgoto_row[jm_state % JM_STATE_CAP];
@@ -965,9 +945,9 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if jm_ro2 >= 0 {
                     continue;
                 }
-                jm_n = -jm_ro2;
+                jm_n = (0 as! u32) - (jm_ro2 as! u32);
             } else {
-                jm_n = -jm_a;
+                jm_n = (0 as! u32) - (jm_a as! u32);
             }
         }
 
@@ -985,7 +965,7 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if jm_ero >= 0 {
                         let jm_ea: i32 = jm_dact[((jm_ero as! u32) + (JM_ERR_CODE as! u32)) % JM_DACT_CAP];
                         if jm_ea > 0 && jm_ea != 32767 {
-                            jm_state = (jm_ea - 1) as! u32;
+                            jm_state = (jm_ea as! u32) - 1;
                             jm_states.push(jm_state as! u16);
                             jm_vals.push(jm_val);
                             jm_recovered = true;
@@ -1003,14 +983,13 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if jm_token == JM_EOF_CODE {
                     return 1;
                 }
-                jm_char = -1;
                 jm_token = -1;
                 continue;
             }
         }
 
         // reduction by production jm_n
-        let jm_ridx: u32 = (jm_n as! u32) % JM_PROD_CAP;
+        let jm_ridx: u32 = jm_n % JM_PROD_CAP;
         let jm_p: u32 = jm_prod[jm_ridx];
         let jm_rhs_len: u32 = jm_p & 255;
         let jm_base: u32 = (jm_vals.len as! u32) - jm_rhs_len - 1;
@@ -1023,49 +1002,49 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         match jm_actk {
 
-        A1 => { assert(jm_v.len > 1);
-                ctx.roots.push(jm_as_Node(jm_v[1]).r);
-                jm_val = jm_as_Node(jm_v[1]);
+        A1 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Node(jm_v[1]);
+                ctx.roots.push(jm_a1.r);
+                jm_val = jm_a1;
             },
-        A2 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: jm_as_Node(jm_v[2]).r }) }; },
-        A3 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A4 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A5 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A6 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A7 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A8 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A9 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A10 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A11 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A12 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[3]).r }) }; },
-        A13 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: jm_as_Node(jm_v[1]).r, right: jm_as_Node(jm_v[2]).r }) }; },
-        A14 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        A15 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.RawStr { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
-        A16 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }) }; },
+        A2 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Node(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Not, child: jm_a2.r }) }; },
+        A3 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Pipe, left: jm_a1.r, right: jm_a3.r }) }; },
+        A4 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Or, left: jm_a1.r, right: jm_a3.r }) }; },
+        A5 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.And, left: jm_a1.r, right: jm_a3.r }) }; },
+        A6 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Eq, left: jm_a1.r, right: jm_a3.r }) }; },
+        A7 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ne, left: jm_a1.r, right: jm_a3.r }) }; },
+        A8 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Lt, left: jm_a1.r, right: jm_a3.r }) }; },
+        A9 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Le, left: jm_a1.r, right: jm_a3.r }) }; },
+        A10 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Gt, left: jm_a1.r, right: jm_a3.r }) }; },
+        A11 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Ge, left: jm_a1.r, right: jm_a3.r }) }; },
+        A12 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Dot, left: jm_a1.r, right: jm_a3.r }) }; },
+        A13 => { assert(jm_v.len > 2); let jm_a1 = jm_as_Node(jm_v[1]); let jm_a2 = jm_as_Node(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Bin { op: JmBinOp.Bracket, left: jm_a1.r, right: jm_a2.r }) }; },
+        A14 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Span(jm_v[1]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Ident { start: jm_a1.start, len: jm_a1.len }) }; },
+        A15 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Span(jm_v[1]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.RawStr { start: jm_a1.start, len: jm_a1.len }) }; },
+        A16 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Span(jm_v[1]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Lit { start: jm_a1.start, len: jm_a1.len }) }; },
         A17 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Current) }; },
         A18 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Wildcard) }; },
-        A19 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len, args: jm_as_List(jm_v[3]).head, argc: jm_as_List(jm_v[3]).n }) }; },
-        A20 => { assert(jm_v.len > 2); jm_val = jm_as_Node(jm_v[2]); },
-        A21 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        A22 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_as_List(jm_v[2]).head, count: jm_as_List(jm_v[2]).n }) }; },
-        A23 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_as_Num(jm_v[2]).v }) }; },
+        A19 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Span(jm_v[1]); let jm_a3 = jm_as_List(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Call { start: jm_a1.start, len: jm_a1.len, args: jm_a3.head, argc: jm_a3.n }) }; },
+        A20 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Node(jm_v[2]); jm_val = jm_a2; },
+        A21 => { assert(jm_v.len > 2); let jm_a2 = jm_as_List(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Hash { first: jm_a2.head, count: jm_a2.n }) }; },
+        A22 => { assert(jm_v.len > 2); let jm_a2 = jm_as_List(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.List { first: jm_a2.head, count: jm_a2.n }) }; },
+        A23 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Num(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Index { n: jm_a2.v }) }; },
         A24 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Flatten) }; },
-        A25 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_as_Node(jm_v[2]).r }) }; },
+        A25 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Node(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.Filter, child: jm_a2.r }) }; },
         A26 => { jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        A27 => { assert(jm_v.len > 1); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
-        A28 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: false, step: 0 }) }; },
-        A29 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: false, step: 0 }) }; },
-        A30 => { assert(jm_v.len > 3); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[3]).v }) }; },
-        A31 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: false, e: 0, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
-        A32 => { assert(jm_v.len > 4); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_as_Num(jm_v[2]).v, has_step: true, step: jm_as_Num(jm_v[4]).v }) }; },
-        A33 => { assert(jm_v.len > 5); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_as_Num(jm_v[1]).v, has_e: true, e: jm_as_Num(jm_v[3]).v, has_step: true, step: jm_as_Num(jm_v[5]).v }) }; },
-        A34 => { assert(jm_v.len > 1); jm_val = JmSym.Span { start: jm_as_Span(jm_v[1]).start, len: jm_as_Span(jm_v[1]).len }; },
-        A35 => { assert(jm_v.len > 1); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[1]).r, next: null }), n: 1 }; },
-        A36 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_as_Node(jm_v[3]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
-        A37 => { assert(jm_v.len > 3); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[1]).start, klen: jm_as_Span(jm_v[1]).len, val: jm_as_Node(jm_v[3]).r, next: null }), n: 1 }; },
-        A38 => { assert(jm_v.len > 5); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_as_Span(jm_v[3]).start, klen: jm_as_Span(jm_v[3]).len, val: jm_as_Node(jm_v[5]).r, next: jm_as_List(jm_v[1]).head }), n: jm_as_List(jm_v[1]).n + 1 }; },
+        A27 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Num(jm_v[1]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_a1.v, has_e: false, e: 0, has_step: false, step: 0 }) }; },
+        A28 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Num(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_a2.v, has_step: false, step: 0 }) }; },
+        A29 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Num(jm_v[1]); let jm_a3 = jm_as_Num(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_a1.v, has_e: true, e: jm_a3.v, has_step: false, step: 0 }) }; },
+        A30 => { assert(jm_v.len > 3); let jm_a3 = jm_as_Num(jm_v[3]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: false, e: 0, has_step: true, step: jm_a3.v }) }; },
+        A31 => { assert(jm_v.len > 4); let jm_a1 = jm_as_Num(jm_v[1]); let jm_a4 = jm_as_Num(jm_v[4]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_a1.v, has_e: false, e: 0, has_step: true, step: jm_a4.v }) }; },
+        A32 => { assert(jm_v.len > 4); let jm_a2 = jm_as_Num(jm_v[2]); let jm_a4 = jm_as_Num(jm_v[4]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: false, s: 0, has_e: true, e: jm_a2.v, has_step: true, step: jm_a4.v }) }; },
+        A33 => { assert(jm_v.len > 5); let jm_a1 = jm_as_Num(jm_v[1]); let jm_a3 = jm_as_Num(jm_v[3]); let jm_a5 = jm_as_Num(jm_v[5]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Slice { has_s: true, s: jm_a1.v, has_e: true, e: jm_a3.v, has_step: true, step: jm_a5.v }) }; },
+        A34 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Span(jm_v[1]); jm_val = JmSym.Span { start: jm_a1.start, len: jm_a1.len }; },
+        A35 => { assert(jm_v.len > 1); let jm_a1 = jm_as_Node(jm_v[1]); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_a1.r, next: null }), n: 1 }; },
+        A36 => { assert(jm_v.len > 3); let jm_a1 = jm_as_List(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.Elem { item: jm_a3.r, next: jm_a1.head }), n: jm_a1.n + 1 }; },
+        A37 => { assert(jm_v.len > 3); let jm_a1 = jm_as_Span(jm_v[1]); let jm_a3 = jm_as_Node(jm_v[3]); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_a1.start, klen: jm_a1.len, val: jm_a3.r, next: null }), n: 1 }; },
+        A38 => { assert(jm_v.len > 5); let jm_a1 = jm_as_List(jm_v[1]); let jm_a3 = jm_as_Span(jm_v[3]); let jm_a5 = jm_as_Node(jm_v[5]); jm_val = JmSym.List { head: ctx.nodes.push(JmNode.HashEntry { kstart: jm_a3.start, klen: jm_a3.len, val: jm_a5.r, next: jm_a1.head }), n: jm_a1.n + 1 }; },
         A39 => { jm_val = JmSym.List { head: null, n: 0 }; },
-        A40 => { assert(jm_v.len > 2); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: jm_as_Node(jm_v[2]).r }) }; },
+        A40 => { assert(jm_v.len > 2); let jm_a2 = jm_as_Node(jm_v[2]); jm_val = JmSym.Node { r: ctx.nodes.push(JmNode.Unary { op: JmUnaryOp.ExpRef, child: jm_a2.r }) }; },
         _ => {},
     }
         } else if jm_rhs_len == 0 {
@@ -1084,12 +1063,12 @@ fn jm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 jm_state = jm_dgoto[(jm_gr + jm_ul) % JM_DGOTO_CAP];
                 continue;
             }
-            if jm_char < 0 { break; }
+            if jm_token < 0 { break; }
             let jm_nro: i32 = jm_act_row[jm_state % JM_STATE_CAP];
             if jm_nro < 0 { break; }
             let jm_na: i32 = jm_dact[((jm_nro as! u32) + (jm_token as! u32)) % JM_DACT_CAP];
             if jm_na >= 0 { break; }
-            let jm_np: u32 = jm_prod[((-jm_na) as! u32) % JM_PROD_CAP];
+            let jm_np: u32 = jm_prod[((0 as! u32) - (jm_na as! u32)) % JM_PROD_CAP];
             if (jm_np & 0x10000FF) != 1 { break; }
             jm_state = jm_dgoto[(jm_gr + ((jm_np >> 8) & 65535)) % JM_DGOTO_CAP];
         }

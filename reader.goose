@@ -575,9 +575,10 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>.
     let start_line = r.line;
     let raw_start = r.pos;
     let max_len = curprod.len as! i32;
-    var brac:  i32     = 0;
-    var body:  u8[>..] = [];
-    var max_j: i32     = 0;
+    var brac:    i32     = 0;
+    var body:    u8[>..] = [];
+    var max_j:   i32     = 0;
+    var cse_tag: i32[16] = [0; 16];
     var assigns_top_val = false;
     var writes_val = false;
     var reads_val = false;
@@ -689,6 +690,7 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>.
 
             if j > max_j { max_j = j; }
 
+            let explicit_tag = tag_id >= 0;
             if tag_id < 0 && g.ntypes() != 0 && j > 0 {
                 let sym = curprod[j];
                 tag_id = if sym >= NTBASE {
@@ -705,11 +707,33 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>.
                 wrap = g.is_payload_variant(pool, pool.get(tag_span));
             }
 
+            if !explicit_tag && wrap && j >= 1 && j < 16 {
+                cse_tag[j] = tag_id;
+                cfg.emit_prefix(body);
+                format(body, "_a", j);
+                continue;
+            }
+
             if wrap {
                 cfg.emit_prefix(body);
                 format(body, "_as_", pool.get(tag_span), "(");
             }
-            if j >= 0 {
+            if cfg.fixed_stack {
+                cfg.emit_prefix(body);
+                body.append("_vals[");
+                if j == 0 {
+                    cfg.emit_prefix(body);
+                    body.append("_base % 256]");
+                } else if j > 0 {
+                    body.push('(');
+                    cfg.emit_prefix(body);
+                    format(body, "_base + ", j, ") % 256]");
+                } else {
+                    body.push('(');
+                    cfg.emit_prefix(body);
+                    format(body, "_base - ", -j, ") % 256]");
+                }
+            } else if j >= 0 {
                 cfg.emit_prefix(body);
                 format(body, "_v[", j, "]");
             } else {
@@ -789,10 +813,29 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>.
     if body.len > 0 && body[0] == '{' {
         dst.push('{');
         // Collapse all positive $k stack bounds checks in one arm into a single BCE assert
-        if max_j >= 1 {
+        if !cfg.fixed_stack && max_j >= 1 {
             dst.append(" assert(");
             cfg.emit_prefix(dst);
             format(dst, "_v.len > ", max_j, ");");
+        }
+        // Hoist referenced $k unwraps once per slot (CSE across repeated $k.r / $k.start / $k.end)
+        for cj: i32 in 1..16 {
+            let tid = cse_tag[cj];
+            if tid <= 0 { continue; }
+            dst.append(" let ");
+            cfg.emit_prefix(dst);
+            format(dst, "_a", cj, " = ");
+            cfg.emit_prefix(dst);
+            format(dst, "_as_", pool.get(g.types[tid]), "(");
+            if cfg.fixed_stack {
+                cfg.emit_prefix(dst);
+                dst.append("_vals[(");
+                cfg.emit_prefix(dst);
+                format(dst, "_base + ", cj, ") % 256]);");
+            } else {
+                cfg.emit_prefix(dst);
+                format(dst, "_v[", cj, "]);");
+            }
         }
         if !writes_val && !reads_val {
             // Side-effect-only action: leave $1 in place on the value stack for rhs_len > 0
@@ -812,7 +855,13 @@ fn copy_action(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, dst: u8[>.
             cfg.emit_prefix(dst);
             dst.append("_val = ");
             cfg.emit_prefix(dst);
-            dst.append("_v[1]; } else { ");
+            if cfg.fixed_stack {
+                dst.append("_vals[(");
+                cfg.emit_prefix(dst);
+                dst.append("_base + 1) % 256]; } else { ");
+            } else {
+                dst.append("_v[1]; } else { ");
+            }
             cfg.emit_prefix(dst);
             dst.append("_val = ");
             cfg.emit_sym_type(dst);
@@ -1246,7 +1295,7 @@ fn read_grammar(r: Reader&, pool: StrPool&, g: Grammar&, cfg: Config&, outs: Out
     // Emit non-literal token constants
     for i in TOKSTART..g.tokens.len {
         if !g.tokens[i].noconst {
-            format(outs.out, "let ", pool.get(g.tokens[i].name), " = ", g.tokens[i].value, ";\n");
+            format(outs.out, "const ", pool.get(g.tokens[i].name), " = ", g.tokens[i].value, ";\n");
         }
     }
 

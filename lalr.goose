@@ -57,12 +57,16 @@ root struct Automaton {
     pgo:        i32[>..] = [],
     exca:       i32[>..] = [],
 
-    // Row-deduplicated direct action & goto tables (when compact)
+    // Row-deduplicated direct action & don't-care-packed direct goto tables (when compact)
     dact_row:   i32[>..] = [],
     dact:       i32[>..] = [],
     dact_hash:  u64[>..] = [],
     dgoto_row:  u32[>..] = [],
     dgoto:      u32[>..] = [],
+    dgoto_nt:   i32[>..] = [],
+    dgoto_dst:  u32[>..] = [],
+    dgoto_off:  i32[>..] = [],
+    dgoto_cnt:  i32[>..] = [],
     dgoto_hash: u64[>..] = [],
     use_direct: bool     = false,
 
@@ -722,37 +726,114 @@ fn encode_state_actions(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&
                 for p in 0..act_w { a.dact.push(drow[p]); }
             }
         }
-        // 2. Goto row: deduplicate outgoing nonterminal gotos per state
-        var grow: u32[>..] = [];
-        grow.resize(goto_w, 0);
+        // 2. Record sparse non-zero goto entries for don't-care overlapping packing
+        let goff = a.dgoto_nt.len as! i32;
         var gh: u64 = 14695981039346656037;
         for nt: i32 in 1..goto_w {
             let dst = row[ntok + nt] as! u32;
-            grow[nt] = dst;
-            gh = (gh ^ dst) * 1099511628211;
-        }
-        var gfound: i32 = -1;
-        let gnrows = a.dgoto_hash.len;
-        for r in 0..gnrows {
-            if a.dgoto_hash[r] != gh { continue; }
-            let off = (r as! i32) * goto_w;
-            var eq = true;
-            for nt in 0..goto_w {
-                if a.dgoto[off + nt] != grow[nt] { eq = false; break; }
+            if dst != 0 {
+                a.dgoto_nt.push(nt);
+                a.dgoto_dst.push(dst);
+                gh = (gh ^ (((nt as! u64) << 16) | dst)) * 1099511628211;
             }
-            if eq { gfound = off; break; }
         }
-        if gfound >= 0 {
-            a.dgoto_row[state_id] = gfound as! u32;
-        } else {
-            let off = a.dgoto.len as! u32;
-            a.dgoto_row[state_id] = off;
-            a.dgoto_hash.push(gh);
-            for nt in 0..goto_w { a.dgoto.push(grow[nt]); }
-        }
-        if a.dact.len + a.dgoto.len > 131072 {
+        a.dgoto_off[state_id] = goff;
+        a.dgoto_cnt[state_id] = (a.dgoto_nt.len as! i32) - goff;
+        a.dgoto_hash[state_id] = gh;
+        if a.dact.len > 131072 {
             a.use_direct = false;
         }
+    }
+}
+
+fn pack_direct_goto(a: Automaton&, g: Grammar&) {
+    if !a.use_direct { return; }
+    let goto_w = g.nnonter() + 1;
+    // Bucket-sort states by descending non-zero goto count (first-fit decreasing)
+    var order: i32[>..] = [];
+    order.resize(a.nstate, 0);
+    var buckets: i32[>..] = [];
+    buckets.resize(goto_w + 1, 0);
+    for s in 0..a.nstate {
+        buckets[a.dgoto_cnt[s]] += 1;
+    }
+    var pos: i32 = 0;
+    var c:   i32 = goto_w;
+    while c >= 0 {
+        let cnt = buckets[c];
+        buckets[c] = pos;
+        pos += cnt;
+        c -= 1;
+    }
+    for s: i32 in 0..a.nstate {
+        let cnt = a.dgoto_cnt[s];
+        order[buckets[cnt]] = s;
+        buckets[cnt] += 1;
+    }
+
+    var placed: i32[>..] = [];
+    for s in order {
+        let cnt = a.dgoto_cnt[s];
+        if cnt == 0 {
+            a.dgoto_row[s] = 0;
+            continue;
+        }
+        let off_s = a.dgoto_off[s];
+        let hs = a.dgoto_hash[s];
+        // Reuse an identical already-placed sparse row
+        var dup: i32 = -1;
+        for ps in placed {
+            if a.dgoto_cnt[ps] != cnt || a.dgoto_hash[ps] != hs { continue; }
+            let off_p = a.dgoto_off[ps];
+            var eq = true;
+            for k in 0..cnt {
+                if a.dgoto_nt[off_s + k] != a.dgoto_nt[off_p + k]
+                    || a.dgoto_dst[off_s + k] != a.dgoto_dst[off_p + k] {
+                    eq = false;
+                    break;
+                }
+            }
+            if eq { dup = ps; break; }
+        }
+        if dup >= 0 {
+            a.dgoto_row[s] = a.dgoto_row[dup];
+            continue;
+        }
+        // First-fit placement overlapping 0 (don't-care) or identical entries
+        let first_nt = a.dgoto_nt[off_s];
+        var base: i32 = 0;
+        loop {
+            var ok = true;
+            for k in 0..cnt {
+                let idx = base + a.dgoto_nt[off_s + k];
+                if idx < a.dgoto.len {
+                    let cur = a.dgoto[idx];
+                    if cur != 0 && cur != a.dgoto_dst[off_s + k] {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok { break; }
+            base += 1;
+        }
+        let last_nt = a.dgoto_nt[off_s + cnt - 1];
+        let need = base + last_nt + 1;
+        if need > a.dgoto.len {
+            a.dgoto.resize(need, 0);
+        }
+        for k in 0..cnt {
+            a.dgoto[base + a.dgoto_nt[off_s + k]] = a.dgoto_dst[off_s + k];
+        }
+        let _ = first_nt;
+        a.dgoto_row[s] = base as! u32;
+        placed.push(s);
+    }
+    if a.dgoto.len < goto_w {
+        a.dgoto.resize(goto_w, 0);
+    }
+    if a.dact.len + a.dgoto.len > 131072 {
+        a.use_direct = false;
     }
 }
 
@@ -763,6 +844,9 @@ fn build_action_tables(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&,
     if a.use_direct {
         a.dact_row.resize(a.nstate, 0);
         a.dgoto_row.resize(a.nstate, 0);
+        a.dgoto_off.resize(a.nstate, 0);
+        a.dgoto_cnt.resize(a.nstate, 0);
+        a.dgoto_hash.resize(a.nstate, 0);
     }
     let stride = g.ntokens() + g.nnonter() + 1;
     if g.err_decls.len > 0 {
@@ -825,6 +909,7 @@ fn build_action_tables(a: Automaton&, bs: BitSets&, pool: StrPool&, g: Grammar&,
         }
         encode_state_actions(a, pool, g, cfg, outs, row, i);
     }
+    pack_direct_goto(a, g);
 }
 
 fn build_goto_tables(a: Automaton&, g: Grammar&) {

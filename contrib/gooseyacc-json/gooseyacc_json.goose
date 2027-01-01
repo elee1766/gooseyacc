@@ -166,12 +166,12 @@ enum JsTok {
     Span { start: u32, len: u32, escaped: bool },
 }
 
-let NULL_T = 57346;
-let TRUE_T = 57347;
-let FALSE_T = 57348;
-let INT_T = 57349;
-let FLT_T = 57350;
-let STR_T = 57351;
+const NULL_T = 57346;
+const TRUE_T = 57347;
+const FALSE_T = 57348;
+const INT_T = 57349;
+const FLT_T = 57350;
+const STR_T = 57351;
 
 const js_toknames: const u8[:][15] = [
     "$end",
@@ -1031,23 +1031,19 @@ const js_dact: i16[256] = [
 ];
 
 const js_dgoto_row: u8[32] = [
-    0, 5, 5, 5, 5, 5, 5, 5, 5, 10,
-    15, 5, 5, 5, 5, 5, 5, 5, 5, 20,
-    5, 25, 5, 5, 5, 30, 5, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    1, 0, 0, 0, 0, 0, 0, 0, 0, 4,
+    0, 5, 0, 0, 0, 6, 0, 0, 0, 0,
     0, 0,
 ];
 
-const js_dgoto: u8[64] = [
-    0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 12, 0, 0, 0, 16, 0, 15, 0, 0, 23, 0,
-    0, 0, 0, 24, 0, 0, 0, 0, 26, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+const js_dgoto: u8[16] = [
+    0, 1, 2, 16, 12, 15, 23, 24, 26, 0, 0, 0,
     0, 0, 0, 0,
 ];
 let JS_STATE_CAP = 32;
 let JS_DACT_CAP = 256;
-let JS_DGOTO_CAP = 64;
+let JS_DGOTO_CAP = 16;
 
 const js_prod: u32[16] = [
     0, 16777473, 16777729, 16777729, 16777729, 16777729, 16777729, 16777729,
@@ -1084,7 +1080,7 @@ const js_act_kind: JsAct[16] = [
     JsAct.A8, JsAct.A9, JsAct.A10, JsAct.A11, JsAct.A12, JsAct.A13, JsAct.A14, JsAct.A15,
 ];
 
-const js_tok1: i8[126] = [
+const js_tok1: i8[128] = [
     1, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
@@ -1097,12 +1093,14 @@ const js_tok1: i8[126] = [
     3, 12, 3, 13, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 10, 3, 11,
+    3, 3, 3, 10, 3, 11, 3, 3,
 ];
+let JS_TOK1_CAP = 128;
 
 const js_tok2: i8[8] = [
     2, 3, 4, 5, 6, 7, 8, 9,
 ];
+let JS_TOK2_CAP = 8;
 
 
 const js_tok3: i8[1] = [
@@ -1181,14 +1179,15 @@ fn js_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-inline fn js_lex1<L>(lex: L&) -> i32, i32, JsTok {
+inline fn js_lex1<L>(lex: L&) -> i32, JsTok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
-    if ch >= JS_PRIVATE && ch < JS_PRIVATE + js_tok2.len {
-        tok = js_tok2[ch - JS_PRIVATE];
-    } else if ch > 0 && ch < js_tok1.len {
-        tok = js_tok1[ch];
-    } else if ch <= 0 {
+    let u: u32 = (ch as! u32) - (JS_PRIVATE as! u32);
+    if u < js_tok2.len {
+        tok = js_tok2[u % JS_TOK2_CAP];
+    } else if (ch as! u32) < js_tok1.len {
+        tok = js_tok1[(ch as! u32) % JS_TOK1_CAP];
+    } else if ch < 0 {
         tok = js_tok1[0];
     } else if js_tok3.len > 1 {
         var i: u32 = 0;
@@ -1208,7 +1207,7 @@ inline fn js_lex1<L>(lex: L&) -> i32, i32, JsTok {
     const if JS_DEBUG {
         print("lex ", js_tokname(tok), "(", ch, ")");
     }
-    return ch, tok, lval;
+    return tok, lval;
 }
 
 fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
@@ -1217,30 +1216,28 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var js_val: JsSym = JsSym.Empty;
     var js_lval: JsTok = JsTok.Empty;
     var js_state: u32 = 0;
-    var js_char: i32 = -1;
     var js_token: i32 = -1;
-    var js_errflag: i32 = 0;     if false { js_vals.push(JsSym.Node { r: ctx.nodes.push(Json.Null) }); } 
+    var js_errflag: u32 = 0;
     js_states.push(0);
-    js_vals.push(JsSym.Empty);
+    js_vals.push(JsSym.Empty);     if false { js_vals.push(JsSym.Node { r: ctx.nodes.push(Json.Null) }); } 
 
     loop {
         // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
         let js_ro: i32 = js_act_row[js_state % JS_STATE_CAP];
-        var js_n: i32 = 0;
+        var js_n: u32 = 0;
         if js_ro < 0 {
-            js_n = -js_ro;
+            js_n = (0 as! u32) - (js_ro as! u32);
         } else {
-            if js_char < 0 {
-                js_char, js_token, js_lval = js_lex1(lex);
+            if js_token < 0 {
+                js_token, js_lval = js_lex1(lex);
             }
             let js_a: i32 = js_dact[((js_ro as! u32) + (js_token as! u32)) % JS_DACT_CAP];
             if js_a > 0 {
                 if js_a == 32767 {
                     return 0;
                 }
-                js_char = -1;
                 js_token = -1;
-                var js_ns: u32 = (js_a - 1) as! u32;
+                var js_ns: u32 = (js_a as! u32) - 1;
                 let js_ul0: u32 = js_unit_lhs[js_ns % JS_STATE_CAP];
                 if js_ul0 != 0 {
                     let js_gr: u32 = js_dgoto_row[js_state % JS_STATE_CAP];
@@ -1264,9 +1261,9 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if js_ro2 >= 0 {
                     continue;
                 }
-                js_n = -js_ro2;
+                js_n = (0 as! u32) - (js_ro2 as! u32);
             } else {
-                js_n = -js_a;
+                js_n = (0 as! u32) - (js_a as! u32);
             }
         }
 
@@ -1284,7 +1281,7 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if js_ero >= 0 {
                         let js_ea: i32 = js_dact[((js_ero as! u32) + (JS_ERR_CODE as! u32)) % JS_DACT_CAP];
                         if js_ea > 0 && js_ea != 32767 {
-                            js_state = (js_ea - 1) as! u32;
+                            js_state = (js_ea as! u32) - 1;
                             js_states.push(js_state as! u16);
                             js_vals.push(js_val);
                             js_recovered = true;
@@ -1302,14 +1299,13 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if js_token == JS_EOF_CODE {
                     return 1;
                 }
-                js_char = -1;
                 js_token = -1;
                 continue;
             }
         }
 
         // reduction by production js_n
-        let js_ridx: u32 = (js_n as! u32) % JS_PROD_CAP;
+        let js_ridx: u32 = js_n % JS_PROD_CAP;
         let js_p: u32 = js_prod[js_ridx];
         let js_rhs_len: u32 = js_p & 255;
         let js_base: u32 = (js_vals.len as! u32) - js_rhs_len - 1;
@@ -1322,42 +1318,42 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         match js_actk {
 
-        A1 => { assert(js_v.len > 1);
-                ctx.roots.push(js_as_Node(js_v[1]).r);
-                js_val = js_as_Node(js_v[1]);
+        A1 => { assert(js_v.len > 1); let js_a1 = js_as_Node(js_v[1]);
+                ctx.roots.push(js_a1.r);
+                js_val = js_a1;
             },
         A2 => { js_val = JsSym.Node { r: ctx.nodes.push(Json.Null) }; },
         A3 => { js_val = JsSym.Node { r: ctx.nodes.push(Json.Bool { v: true }) }; },
         A4 => { js_val = JsSym.Node { r: ctx.nodes.push(Json.Bool { v: false }) }; },
-        A5 => { assert(js_v.len > 1); js_val = JsSym.Node { r: ctx.nodes.push(Json.Int { v: js_as_IntVal(js_v[1]).v }) }; },
-        A6 => { assert(js_v.len > 1); js_val = JsSym.Node { r: ctx.nodes.push(Json.Float { v: js_as_FltVal(js_v[1]).v }) }; },
-        A7 => { assert(js_v.len > 1); js_val = JsSym.Node { r: ctx.nodes.push(Json.Str { start: js_as_Span(js_v[1]).start, len: js_as_Span(js_v[1]).len }) }; },
+        A5 => { assert(js_v.len > 1); let js_a1 = js_as_IntVal(js_v[1]); js_val = JsSym.Node { r: ctx.nodes.push(Json.Int { v: js_a1.v }) }; },
+        A6 => { assert(js_v.len > 1); let js_a1 = js_as_FltVal(js_v[1]); js_val = JsSym.Node { r: ctx.nodes.push(Json.Float { v: js_a1.v }) }; },
+        A7 => { assert(js_v.len > 1); let js_a1 = js_as_Span(js_v[1]); js_val = JsSym.Node { r: ctx.nodes.push(Json.Str { start: js_a1.start, len: js_a1.len }) }; },
         A8 => { js_val = JsSym.Node { r: ctx.nodes.push(Json.Obj { first: null, count: 0 }) }; },
-        A9 => { assert(js_v.len > 2); js_val = JsSym.Node { r: ctx.nodes.push(Json.Obj { first: js_as_List(js_v[2]).head, count: js_as_List(js_v[2]).count }) }; },
+        A9 => { assert(js_v.len > 2); let js_a2 = js_as_List(js_v[2]); js_val = JsSym.Node { r: ctx.nodes.push(Json.Obj { first: js_a2.head, count: js_a2.count }) }; },
         A10 => { js_val = JsSym.Node { r: ctx.nodes.push(Json.Arr { first: null, count: 0 }) }; },
-        A11 => { assert(js_v.len > 2); js_val = JsSym.Node { r: ctx.nodes.push(Json.Arr { first: js_as_List(js_v[2]).head, count: js_as_List(js_v[2]).count }) }; },
-        A12 => { assert(js_v.len > 3);
+        A11 => { assert(js_v.len > 2); let js_a2 = js_as_List(js_v[2]); js_val = JsSym.Node { r: ctx.nodes.push(Json.Arr { first: js_a2.head, count: js_a2.count }) }; },
+        A12 => { assert(js_v.len > 3); let js_a1 = js_as_Span(js_v[1]); let js_a3 = js_as_Node(js_v[3]);
                 js_val = JsSym.List {
-                    head: ctx.nodes.push(Json.Member { kstart: js_as_Span(js_v[1]).start, klen: js_as_Span(js_v[1]).len, val: js_as_Node(js_v[3]).r, next: null }),
+                    head: ctx.nodes.push(Json.Member { kstart: js_a1.start, klen: js_a1.len, val: js_a3.r, next: null }),
                     count: 1,
                 };
             },
-        A13 => { assert(js_v.len > 5);
+        A13 => { assert(js_v.len > 5); let js_a1 = js_as_List(js_v[1]); let js_a3 = js_as_Span(js_v[3]); let js_a5 = js_as_Node(js_v[5]);
                 js_val = JsSym.List {
-                    head: ctx.nodes.push(Json.Member { kstart: js_as_Span(js_v[3]).start, klen: js_as_Span(js_v[3]).len, val: js_as_Node(js_v[5]).r, next: js_as_List(js_v[1]).head }),
-                    count: js_as_List(js_v[1]).count + 1,
+                    head: ctx.nodes.push(Json.Member { kstart: js_a3.start, klen: js_a3.len, val: js_a5.r, next: js_a1.head }),
+                    count: js_a1.count + 1,
                 };
             },
-        A14 => { assert(js_v.len > 1);
+        A14 => { assert(js_v.len > 1); let js_a1 = js_as_Node(js_v[1]);
                 js_val = JsSym.List {
-                    head: ctx.nodes.push(Json.Elem { val: js_as_Node(js_v[1]).r, next: null }),
+                    head: ctx.nodes.push(Json.Elem { val: js_a1.r, next: null }),
                     count: 1,
                 };
             },
-        A15 => { assert(js_v.len > 3);
+        A15 => { assert(js_v.len > 3); let js_a1 = js_as_List(js_v[1]); let js_a3 = js_as_Node(js_v[3]);
                 js_val = JsSym.List {
-                    head: ctx.nodes.push(Json.Elem { val: js_as_Node(js_v[3]).r, next: js_as_List(js_v[1]).head }),
-                    count: js_as_List(js_v[1]).count + 1,
+                    head: ctx.nodes.push(Json.Elem { val: js_a3.r, next: js_a1.head }),
+                    count: js_a1.count + 1,
                 };
             },
         _ => {},
@@ -1378,12 +1374,12 @@ fn js_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 js_state = js_dgoto[(js_gr + js_ul) % JS_DGOTO_CAP];
                 continue;
             }
-            if js_char < 0 { break; }
+            if js_token < 0 { break; }
             let js_nro: i32 = js_act_row[js_state % JS_STATE_CAP];
             if js_nro < 0 { break; }
             let js_na: i32 = js_dact[((js_nro as! u32) + (js_token as! u32)) % JS_DACT_CAP];
             if js_na >= 0 { break; }
-            let js_np: u32 = js_prod[((-js_na) as! u32) % JS_PROD_CAP];
+            let js_np: u32 = js_prod[((0 as! u32) - (js_na as! u32)) % JS_PROD_CAP];
             if (js_np & 0x10000FF) != 1 { break; }
             js_state = js_dgoto[(js_gr + ((js_np >> 8) & 65535)) % JS_DGOTO_CAP];
         }

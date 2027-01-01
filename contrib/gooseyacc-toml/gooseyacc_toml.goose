@@ -337,18 +337,18 @@ inline fn tm_as_Val(s: TmSym) -> TmSym.Val {
     }
 }
 
-let BARE_KEY = 57346;
-let STR_T = 57347;
-let INT_T = 57348;
-let FLT_T = 57349;
-let BOOL_T = 57350;
-let DT_OFF = 57351;
-let DT_LOC = 57352;
-let DATE_LOC = 57353;
-let TIME_LOC = 57354;
-let NL_T = 57355;
-let LBRACK2 = 57356;
-let RBRACK2 = 57357;
+const BARE_KEY = 57346;
+const STR_T = 57347;
+const INT_T = 57348;
+const FLT_T = 57349;
+const BOOL_T = 57350;
+const DT_OFF = 57351;
+const DT_LOC = 57352;
+const DATE_LOC = 57353;
+const TIME_LOC = 57354;
+const NL_T = 57355;
+const LBRACK2 = 57356;
+const RBRACK2 = 57357;
 
 const tm_toknames: const u8[:][22] = [
     "$end",
@@ -1243,42 +1243,26 @@ const tm_dact: i16[512] = [
 ];
 
 const tm_dgoto_row: u8[64] = [
-    0, 15, 30, 15, 15, 45, 60, 15, 75, 90,
-    15, 15, 15, 15, 15, 105, 120, 135, 15, 15,
-    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
-    15, 15, 15, 150, 165, 15, 15, 15, 15, 15,
-    15, 15, 180, 15, 195, 15, 15, 15, 15, 15,
-    210, 225, 15, 15, 240, 15, 0, 0, 0, 0,
+    26, 0, 0, 0, 0, 0, 6, 0, 35, 37,
+    0, 0, 0, 0, 0, 5, 11, 7, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 9, 0, 0, 0, 0, 0,
+    0, 0, 18, 0, 18, 0, 0, 0, 0, 0,
+    39, 23, 0, 0, 27, 0, 0, 0, 0, 0,
     0, 0, 0, 0,
 ];
 
-const tm_dgoto: u8[256] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0,
+const tm_dgoto: u8[64] = [
+    0, 7, 10, 40, 31, 39, 32, 7, 10, 35, 3, 13,
+    5, 6, 22, 31, 21, 32, 15, 46, 10, 48, 31, 42,
+    32, 45, 53, 31, 0, 32, 55, 31, 0, 32, 1, 2,
+    18, 10, 19, 10, 52, 10, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 7, 10, 0, 0, 0,
-    0, 0, 0, 0, 3, 0, 5, 6, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 13, 0, 0, 0,
-    0, 7, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    15, 0, 0, 0, 18, 10, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 19, 10, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0, 0,
-    0, 0, 0, 22, 31, 0, 32, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 35, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 31, 39,
-    32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42,
-    0, 46, 10, 0, 0, 0, 0, 45, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 48, 31, 0, 32, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 52, 10, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    53, 31, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 55, 31, 0, 32, 0, 0, 0, 0, 0,
     0, 0, 0, 0,
 ];
 let TM_STATE_CAP = 64;
 let TM_DACT_CAP = 512;
-let TM_DGOTO_CAP = 256;
+let TM_DGOTO_CAP = 64;
 
 const tm_prod: u32[64] = [
     0, 2050, 2304, 2306, 2817, 2818, 2560, 2561,
@@ -1336,7 +1320,7 @@ const tm_act_kind: TmAct[64] = [
     TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None, TmAct.None,
 ];
 
-const tm_tok1: i8[126] = [
+const tm_tok1: i8[128] = [
     1, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
@@ -1349,13 +1333,15 @@ const tm_tok1: i8[126] = [
     3, 17, 3, 18, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 21, 3, 22,
+    3, 3, 3, 21, 3, 22, 3, 3,
 ];
+let TM_TOK1_CAP = 128;
 
-const tm_tok2: i8[14] = [
+const tm_tok2: i8[16] = [
     2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-    12, 13, 14, 15,
+    12, 13, 14, 15, 0, 0,
 ];
+let TM_TOK2_CAP = 16;
 
 
 const tm_tok3: i8[1] = [
@@ -1434,14 +1420,15 @@ fn tm_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, TmSym {
+inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, TmSym {
     let ch, lval = lex.lex(ctx);
     var tok: i32 = 0;
-    if ch >= TM_PRIVATE && ch < TM_PRIVATE + tm_tok2.len {
-        tok = tm_tok2[ch - TM_PRIVATE];
-    } else if ch > 0 && ch < tm_tok1.len {
-        tok = tm_tok1[ch];
-    } else if ch <= 0 {
+    let u: u32 = (ch as! u32) - (TM_PRIVATE as! u32);
+    if u < tm_tok2.len {
+        tok = tm_tok2[u % TM_TOK2_CAP];
+    } else if (ch as! u32) < tm_tok1.len {
+        tok = tm_tok1[(ch as! u32) % TM_TOK1_CAP];
+    } else if ch < 0 {
         tok = tm_tok1[0];
     } else if tm_tok3.len > 1 {
         var i: u32 = 0;
@@ -1461,7 +1448,7 @@ inline fn tm_lex1<L, C>(lex: L&, ctx: C&) -> i32, i32, TmSym {
     const if TM_DEBUG {
         print("lex ", tm_tokname(tok), "(", ch, ")");
     }
-    return ch, tok, lval;
+    return tok, lval;
 }
 
 fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
@@ -1470,29 +1457,27 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var tm_val: TmSym = TmSym.Empty;
     var tm_lval: TmSym = TmSym.Empty;
     var tm_state: u32 = 0;
-    var tm_char: i32 = -1;
     var tm_token: i32 = -1;
-    var tm_errflag: i32 = 0;    tm_states.push(0);
+    var tm_errflag: u32 = 0;
+    tm_states.push(0);
     tm_vals.push(TmSym.Empty);
-
     loop {
         // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
         let tm_ro: i32 = tm_act_row[tm_state % TM_STATE_CAP];
-        var tm_n: i32 = 0;
+        var tm_n: u32 = 0;
         if tm_ro < 0 {
-            tm_n = -tm_ro;
+            tm_n = (0 as! u32) - (tm_ro as! u32);
         } else {
-            if tm_char < 0 {
-                tm_char, tm_token, tm_lval = tm_lex1(lex, ctx);
+            if tm_token < 0 {
+                tm_token, tm_lval = tm_lex1(lex, ctx);
             }
             let tm_a: i32 = tm_dact[((tm_ro as! u32) + (tm_token as! u32)) % TM_DACT_CAP];
             if tm_a > 0 {
                 if tm_a == 32767 {
                     return 0;
                 }
-                tm_char = -1;
                 tm_token = -1;
-                var tm_ns: u32 = (tm_a - 1) as! u32;
+                var tm_ns: u32 = (tm_a as! u32) - 1;
                 let tm_ul0: u32 = tm_unit_lhs[tm_ns % TM_STATE_CAP];
                 if tm_ul0 != 0 {
                     let tm_gr: u32 = tm_dgoto_row[tm_state % TM_STATE_CAP];
@@ -1511,9 +1496,9 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if tm_ro2 >= 0 {
                     continue;
                 }
-                tm_n = -tm_ro2;
+                tm_n = (0 as! u32) - (tm_ro2 as! u32);
             } else {
-                tm_n = -tm_a;
+                tm_n = (0 as! u32) - (tm_a as! u32);
             }
         }
 
@@ -1531,7 +1516,7 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if tm_ero >= 0 {
                         let tm_ea: i32 = tm_dact[((tm_ero as! u32) + (TM_ERR_CODE as! u32)) % TM_DACT_CAP];
                         if tm_ea > 0 && tm_ea != 32767 {
-                            tm_state = (tm_ea - 1) as! u32;
+                            tm_state = (tm_ea as! u32) - 1;
                             tm_states.push(tm_state as! u16);
                             tm_vals.push(tm_val);
                             tm_recovered = true;
@@ -1549,14 +1534,13 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if tm_token == TM_EOF_CODE {
                     return 1;
                 }
-                tm_char = -1;
                 tm_token = -1;
                 continue;
             }
         }
 
         // reduction by production tm_n
-        let tm_ridx: u32 = (tm_n as! u32) % TM_PROD_CAP;
+        let tm_ridx: u32 = tm_n % TM_PROD_CAP;
         let tm_p: u32 = tm_prod[tm_ridx];
         let tm_rhs_len: u32 = tm_p & 255;
         let tm_base: u32 = (tm_vals.len as! u32) - tm_rhs_len - 1;
@@ -1569,64 +1553,64 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         match tm_actk {
 
-        A1 => { assert(tm_v.len > 3); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
-                assign_key_path(ctx, ctx.cur_table, tm_as_Path(tm_v[1]).off, tm_as_Path(tm_v[1]).cnt, tm_as_Val(tm_v[3]).id, false);
+        A1 => { assert(tm_v.len > 3); let tm_a1 = tm_as_Path(tm_v[1]); let tm_a3 = tm_as_Val(tm_v[3]); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+                assign_key_path(ctx, ctx.cur_table, tm_a1.off, tm_a1.cnt, tm_a3.id, false);
             },
-        A2 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
-                open_table_header(ctx, tm_as_Path(tm_v[2]).off, tm_as_Path(tm_v[2]).cnt);
+        A2 => { assert(tm_v.len > 2); let tm_a2 = tm_as_Path(tm_v[2]); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+                open_table_header(ctx, tm_a2.off, tm_a2.cnt);
             },
-        A3 => { assert(tm_v.len > 2); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
-                open_array_table_header(ctx, tm_as_Path(tm_v[2]).off, tm_as_Path(tm_v[2]).cnt);
+        A3 => { assert(tm_v.len > 2); let tm_a2 = tm_as_Path(tm_v[2]); if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; }
+                open_array_table_header(ctx, tm_a2.off, tm_a2.cnt);
             },
-        A4 => { assert(tm_v.len > 1);
+        A4 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]);
                 let off = ctx.path_keys.len as! i32;
-                ctx.path_keys.push(StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len });
+                ctx.path_keys.push(StrSpan { off: tm_a1.off, len: tm_a1.len });
                 tm_val = TmSym.Path { off: off, cnt: 1 };
             },
-        A5 => { assert(tm_v.len > 3);
-                ctx.path_keys.push(StrSpan { off: tm_as_Tok(tm_v[3]).off, len: tm_as_Tok(tm_v[3]).len });
-                tm_val = TmSym.Path { off: tm_as_Path(tm_v[1]).off, cnt: tm_as_Path(tm_v[1]).cnt + 1 };
+        A5 => { assert(tm_v.len > 3); let tm_a1 = tm_as_Path(tm_v[1]); let tm_a3 = tm_as_Tok(tm_v[3]);
+                ctx.path_keys.push(StrSpan { off: tm_a3.off, len: tm_a3.len });
+                tm_val = TmSym.Path { off: tm_a1.off, cnt: tm_a1.cnt + 1 };
             },
-        A6 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Str, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A7 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Int, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A8 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Float, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A9 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Bool, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A10 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtOff, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A11 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A12 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DateLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
-        A13 => { assert(tm_v.len > 1); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.TimeLoc, str_val: StrSpan { off: tm_as_Tok(tm_v[1]).off, len: tm_as_Tok(tm_v[1]).len }, .. }) }; },
+        A6 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Str, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A7 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Int, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A8 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Float, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A9 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Bool, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A10 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtOff, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A11 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DtLoc, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A12 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.DateLoc, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
+        A13 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Tok(tm_v[1]); tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.TimeLoc, str_val: StrSpan { off: tm_a1.off, len: tm_a1.len }, .. }) }; },
         A14 => {
                 tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. }) };
             },
-        A15 => { assert(tm_v.len > 2);
-                tm_val = tm_as_Val(tm_v[2]);
+        A15 => { assert(tm_v.len > 2); let tm_a2 = tm_as_Val(tm_v[2]);
+                tm_val = tm_a2;
             },
-        A16 => { assert(tm_v.len > 1);
+        A16 => { assert(tm_v.len > 1); let tm_a1 = tm_as_Val(tm_v[1]);
                 let aid = alloc_val(ctx, TomlVal { kind: ValKind.Array, akind: ArrayKind.Static, .. });
-                arr_push(ctx, aid, tm_as_Val(tm_v[1]).id);
+                arr_push(ctx, aid, tm_a1.id);
                 tm_val = TmSym.Val { id: aid };
             },
-        A17 => { assert(tm_v.len > 3);
-                arr_push(ctx, tm_as_Val(tm_v[1]).id, tm_as_Val(tm_v[3]).id);
-                tm_val = tm_as_Val(tm_v[1]);
+        A17 => { assert(tm_v.len > 3); let tm_a1 = tm_as_Val(tm_v[1]); let tm_a3 = tm_as_Val(tm_v[3]);
+                arr_push(ctx, tm_a1.id, tm_a3.id);
+                tm_val = tm_a1;
             },
         A18 => {
                 tm_val = TmSym.Val { id: alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: -1, .. }) };
             },
         A19 => { if tm_rhs_len == 0 { tm_val = TmSym.Empty; } else { tm_set_val = false; } ctx.epoch += 1; },
-        A20 => { assert(tm_v.len > 3);
+        A20 => { assert(tm_v.len > 3); let tm_a3 = tm_as_Val(tm_v[3]);
                 // Seal inline table so outer dotted keys cannot extend it
-        ctx.vals[tm_as_Val(tm_v[3]).id].defined_in = -1;
-                tm_val = tm_as_Val(tm_v[3]);
+        ctx.vals[tm_a3.id].defined_in = -1;
+                tm_val = tm_a3;
             },
-        A21 => { assert(tm_v.len > 3);
+        A21 => { assert(tm_v.len > 3); let tm_a1 = tm_as_Path(tm_v[1]); let tm_a3 = tm_as_Val(tm_v[3]);
                 let tid = alloc_val(ctx, TomlVal { kind: ValKind.Table, tclass: TableKind.Inline, defined_in: ctx.epoch, .. });
-                assign_key_path(ctx, tid, tm_as_Path(tm_v[1]).off, tm_as_Path(tm_v[1]).cnt, tm_as_Val(tm_v[3]).id, true);
+                assign_key_path(ctx, tid, tm_a1.off, tm_a1.cnt, tm_a3.id, true);
                 tm_val = TmSym.Val { id: tid };
             },
-        A22 => { assert(tm_v.len > 5);
-                assign_key_path(ctx, tm_as_Val(tm_v[1]).id, tm_as_Path(tm_v[3]).off, tm_as_Path(tm_v[3]).cnt, tm_as_Val(tm_v[5]).id, true);
-                tm_val = tm_as_Val(tm_v[1]);
+        A22 => { assert(tm_v.len > 5); let tm_a1 = tm_as_Val(tm_v[1]); let tm_a3 = tm_as_Path(tm_v[3]); let tm_a5 = tm_as_Val(tm_v[5]);
+                assign_key_path(ctx, tm_a1.id, tm_a3.off, tm_a3.cnt, tm_a5.id, true);
+                tm_val = tm_a1;
             },
         _ => {},
     }
@@ -1646,12 +1630,12 @@ fn tm_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 tm_state = tm_dgoto[(tm_gr + tm_ul) % TM_DGOTO_CAP];
                 continue;
             }
-            if tm_char < 0 { break; }
+            if tm_token < 0 { break; }
             let tm_nro: i32 = tm_act_row[tm_state % TM_STATE_CAP];
             if tm_nro < 0 { break; }
             let tm_na: i32 = tm_dact[((tm_nro as! u32) + (tm_token as! u32)) % TM_DACT_CAP];
             if tm_na >= 0 { break; }
-            let tm_np: u32 = tm_prod[((-tm_na) as! u32) % TM_PROD_CAP];
+            let tm_np: u32 = tm_prod[((0 as! u32) - (tm_na as! u32)) % TM_PROD_CAP];
             if (tm_np & 0x10000FF) != 1 { break; }
             tm_state = tm_dgoto[(tm_gr + ((tm_np >> 8) & 65535)) % TM_DGOTO_CAP];
         }

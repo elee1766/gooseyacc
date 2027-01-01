@@ -229,41 +229,15 @@ fn emit_template(g: Grammar&, cfg: Config&, dst: u8[>..]&, tpl: const u8[:]) {
                     i += 7;
                     continue;
                 }
-                if tpl[i + 4..i + 7] == "STK" {
-                    dst.append(if cfg.fixed_stack { "[..128]" } else { "[>..<]" });
-                    i += 7;
-                    continue;
-                }
-                if tpl[i + 4..i + 7] == "CHK" {
-                    if cfg.fixed_stack {
-                        dst.append("if ");
-                        cfg.emit_prefix(dst);
-                        dst.append("_states.len >= ");
-                        cfg.emit_prefix(dst);
-                        dst.append("_states.cap { lex.error(\"parser stack overflow\"); return 1; } ");
-                    }
-                    i += 7;
-                    continue;
-                }
                 if tpl[i + 4..i + 7] == "POP" {
-                    if cfg.fixed_stack {
-                        dst.append("for _ in 0..");
-                        cfg.emit_prefix(dst);
-                        dst.append("_rhs_len - 1 { ");
-                        cfg.emit_prefix(dst);
-                        dst.append("_states.pop(); ");
-                        cfg.emit_prefix(dst);
-                        dst.append("_vals.pop(); }");
-                    } else {
-                        cfg.emit_prefix(dst);
-                        dst.append("_states.pop_n(");
-                        cfg.emit_prefix(dst);
-                        dst.append("_rhs_len - 1); ");
-                        cfg.emit_prefix(dst);
-                        dst.append("_vals.pop_n(");
-                        cfg.emit_prefix(dst);
-                        dst.append("_rhs_len - 1);");
-                    }
+                    cfg.emit_prefix(dst);
+                    dst.append("_states.pop_n(");
+                    cfg.emit_prefix(dst);
+                    dst.append("_rhs_len - 1); ");
+                    cfg.emit_prefix(dst);
+                    dst.append("_vals.pop_n(");
+                    cfg.emit_prefix(dst);
+                    dst.append("_rhs_len - 1);");
                     i += 7;
                     continue;
                 }
@@ -636,16 +610,18 @@ fn $$P_error_message(state: i32, lookahead: i32) -> u8[>..] {
 """
     };
 
-    let part0 = """
+    let part0 = if cfg.fixed_stack {
+        """
 
-inline fn $$P_lex1$$X_SIG -> i32, i32, $$L {
+inline fn $$P_lex1$$X_SIG -> i32, $$L {
     let ch, lval = $$X_LEX;
     var tok: i32 = 0;
-    if ch >= $$U_PRIVATE && ch < $$U_PRIVATE + $$P_tok2.len {
-        tok = $$P_tok2[ch - $$U_PRIVATE];
-    } else if ch > 0 && ch < $$P_tok1.len {
-        tok = $$P_tok1[ch];
-    } else if ch <= 0 {
+    let u: u32 = (ch as! u32) - ($$U_PRIVATE as! u32);
+    if u < $$P_tok2.len {
+        tok = $$P_tok2[u % $$U_TOK2_CAP];
+    } else if (ch as! u32) < $$P_tok1.len {
+        tok = $$P_tok1[(ch as! u32) % $$U_TOK1_CAP];
+    } else if ch < 0 {
         tok = $$P_tok1[0];
     } else if $$P_tok3.len > 1 {
         var i: u32 = 0;
@@ -665,43 +641,87 @@ inline fn $$P_lex1$$X_SIG -> i32, i32, $$L {
     const if $$U_DEBUG {
         print("lex ", $$P_tokname(tok), "(", ch, ")");
     }
-    return ch, tok, lval;
+    return tok, lval;
 }
 
 fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
-    var $$P_states: u16$$X_STK = [];
-    var $$P_vals: $$TSym$$X_STK = [];
+    var $$P_states: u16[256] = [0; 256];
+    var $$P_vals: $$TSym[256] = [$$TSym.Empty; 256];
+    var $$P_sp: u32 = 1;
     var $$P_val: $$TSym = $$TSym.Empty;
     var $$P_lval: $$L = $$L.Empty;
     var $$P_state: u32 = 0;
-    var $$P_char: i32 = -1;
     var $$P_token: i32 = -1;
-    var $$P_errflag: i32 = 0;
-""";
-
-    let part1_shift = if a.use_direct {
+    var $$P_errflag: u32 = 0;
+"""
+    } else {
         """
+
+inline fn $$P_lex1$$X_SIG -> i32, $$L {
+    let ch, lval = $$X_LEX;
+    var tok: i32 = 0;
+    let u: u32 = (ch as! u32) - ($$U_PRIVATE as! u32);
+    if u < $$P_tok2.len {
+        tok = $$P_tok2[u % $$U_TOK2_CAP];
+    } else if (ch as! u32) < $$P_tok1.len {
+        tok = $$P_tok1[(ch as! u32) % $$U_TOK1_CAP];
+    } else if ch < 0 {
+        tok = $$P_tok1[0];
+    } else if $$P_tok3.len > 1 {
+        var i: u32 = 0;
+        loop {
+            let i1: u32 = i + 1;
+            if i >= $$P_tok3.len || i1 >= $$P_tok3.len { break; }
+            if $$P_tok3[i] == ch {
+                tok = $$P_tok3[i1];
+                break;
+            }
+            i += 2;
+        }
+    }
+    if tok == 0 {
+        tok = $$P_tok2[1];
+    }
+    const if $$U_DEBUG {
+        print("lex ", $$P_tokname(tok), "(", ch, ")");
+    }
+    return tok, lval;
+}
+
+fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
+    var $$P_states: u16[>..<] = [];
+    var $$P_vals: $$TSym[>..<] = [];
+    var $$P_val: $$TSym = $$TSym.Empty;
+    var $$P_lval: $$L = $$L.Empty;
+    var $$P_state: u32 = 0;
+    var $$P_token: i32 = -1;
+    var $$P_errflag: u32 = 0;
     $$P_states.push(0);
     $$P_vals.push($$TSym.Empty);
+"""
+    };
+
+    let part1_shift = if a.use_direct {
+        if cfg.fixed_stack {
+            """
 
     loop {
-        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        // Direct 1-load action lookup (check-free cursor stack)
         let $$P_ro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
-        var $$P_n: i32 = 0;
+        var $$P_n: u32 = 0;
         if $$P_ro < 0 {
-            $$P_n = -$$P_ro;
+            $$P_n = (0 as! u32) - ($$P_ro as! u32);
         } else {
-            if $$P_char < 0 {
-                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
             let $$P_a: i32 = $$P_dact[(($$P_ro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
             if $$P_a > 0 {
                 if $$P_a == 32767 {
                     return 0;
                 }
-                $$P_char = -1;
                 $$P_token = -1;
-                var $$P_ns: u32 = ($$P_a - 1) as! u32;
+                var $$P_ns: u32 = ($$P_a as! u32) - 1;
                 let $$P_ul0: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
                 if $$P_ul0 != 0 {
                     let $$P_gr: u32 = $$P_dgoto_row[$$P_state % $$U_STATE_CAP];
@@ -716,26 +736,63 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if $$P_errflag > 0 {
                     $$P_errflag -= 1;
                 }
-                $$X_CHK$$P_states.push($$P_state as! u16);
+                if $$P_sp >= 256 { lex.error("parser stack overflow"); return 1; }
+                let $$P_si = $$P_sp % 256;
+                $$P_states[$$P_si] = $$P_state as! u16;
+                $$P_sp += 1;
 """
-    } else {
-        """
-    $$P_states.push(0);
-    $$P_vals.push($$TSym.Empty);
+        } else {
+            """
 
     loop {
-        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
+        // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
+        let $$P_ro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+        var $$P_n: u32 = 0;
+        if $$P_ro < 0 {
+            $$P_n = (0 as! u32) - ($$P_ro as! u32);
+        } else {
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            }
+            let $$P_a: i32 = $$P_dact[(($$P_ro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
+            if $$P_a > 0 {
+                if $$P_a == 32767 {
+                    return 0;
+                }
+                $$P_token = -1;
+                var $$P_ns: u32 = ($$P_a as! u32) - 1;
+                let $$P_ul0: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                if $$P_ul0 != 0 {
+                    let $$P_gr: u32 = $$P_dgoto_row[$$P_state % $$U_STATE_CAP];
+                    $$P_ns = $$P_dgoto[($$P_gr + $$P_ul0) % $$U_DGOTO_CAP];
+                    loop {
+                        let $$P_ul: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                        if $$P_ul == 0 { break; }
+                        $$P_ns = $$P_dgoto[($$P_gr + $$P_ul) % $$U_DGOTO_CAP];
+                    }
+                }
+                $$P_state = $$P_ns;
+                if $$P_errflag > 0 {
+                    $$P_errflag -= 1;
+                }
+                $$P_states.push($$P_state as! u16);
+"""
+        }
+    } else if cfg.fixed_stack {
+        """
+
+    loop {
+        // newstate: try shift (check-free .rodata loads + cursor stack)
         let $$P_sidx = $$P_state % $$U_STATE_CAP;
         var $$P_n: i32 = $$P_pact[$$P_sidx];
         if $$P_n > $$U_FLAG {
-            if $$P_char < 0 {
-                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
             let $$P_nu: u32 = ($$P_n as! u32) + ($$P_token as! u32);
             if $$P_nu < $$U_LAST {
                 let $$P_act_s: u32 = ($$P_act[$$P_nu % $$U_ACT_CAP] as! u32);
                 if $$P_chk[$$P_act_s % $$U_STATE_CAP] == ($$P_token as! u32) {
-                    $$P_char = -1;
                     $$P_token = -1;
                     var $$P_ns: u32 = $$P_act_s;
                     loop {
@@ -756,19 +813,122 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if $$P_errflag > 0 {
                         $$P_errflag -= 1;
                     }
-                    $$X_CHK$$P_states.push($$P_state as! u16);
+                    if $$P_sp >= 256 { lex.error("parser stack overflow"); return 1; }
+                    let $$P_si = $$P_sp % 256;
+                    $$P_states[$$P_si] = $$P_state as! u16;
+                    $$P_sp += 1;
+"""
+    } else {
+        """
+
+    loop {
+        // newstate: try shift (check-free .rodata loads via power-of-2 mask)
+        let $$P_sidx = $$P_state % $$U_STATE_CAP;
+        var $$P_n: i32 = $$P_pact[$$P_sidx];
+        if $$P_n > $$U_FLAG {
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            }
+            let $$P_nu: u32 = ($$P_n as! u32) + ($$P_token as! u32);
+            if $$P_nu < $$U_LAST {
+                let $$P_act_s: u32 = ($$P_act[$$P_nu % $$U_ACT_CAP] as! u32);
+                if $$P_chk[$$P_act_s % $$U_STATE_CAP] == ($$P_token as! u32) {
+                    $$P_token = -1;
+                    var $$P_ns: u32 = $$P_act_s;
+                    loop {
+                        let $$P_ul: u32 = $$P_unit_lhs[$$P_ns % $$U_STATE_CAP];
+                        if $$P_ul == 0 { break; }
+                        let $$P_ug: u32 = ($$P_pgo[$$P_ul % $$U_PGO_CAP] as! u32);
+                        let $$P_uj: u32 = $$P_ug + $$P_state + 1;
+                        if $$P_uj >= $$U_LAST {
+                            $$P_ns = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                        } else {
+                            $$P_ns = ($$P_act[$$P_uj % $$U_ACT_CAP] as! u32);
+                            if $$P_chk[$$P_ns % $$U_STATE_CAP] != (0x8000 | $$P_ul) {
+                                $$P_ns = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                            }
+                        }
+                    }
+                    $$P_state = $$P_ns;
+                    if $$P_errflag > 0 {
+                        $$P_errflag -= 1;
+                    }
+                    $$P_states.push($$P_state as! u16);
 """
     };
 
     let part1_after_shift = if a.use_direct {
-        """
+        if cfg.fixed_stack {
+            """
                 let $$P_ro2: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
                 if $$P_ro2 >= 0 {
                     continue;
                 }
-                $$P_n = -$$P_ro2;
+                $$P_n = (0 as! u32) - ($$P_ro2 as! u32);
             } else {
-                $$P_n = -$$P_a;
+                $$P_n = (0 as! u32) - ($$P_a as! u32);
+            }
+        }
+
+        if $$P_n == 0 {
+            // syntax error and error recovery
+            if $$P_errflag == 0 {
+                lex.error($$P_error_message($$P_state as! i32, $$P_token));
+            }
+            if $$P_errflag < 3 {
+                $$P_errflag = 3;
+                var $$P_recovered = false;
+                while $$P_sp > 0 {
+                    let $$P_top_s: u32 = $$P_states[($$P_sp - 1) % 256];
+                    let $$P_ero: i32 = $$P_act_row[$$P_top_s % $$U_STATE_CAP];
+                    if $$P_ero >= 0 {
+                        let $$P_ea: i32 = $$P_dact[(($$P_ero as! u32) + ($$U_ERR_CODE as! u32)) % $$U_DACT_CAP];
+                        if $$P_ea > 0 && $$P_ea != 32767 {
+                            if $$P_sp >= 256 { lex.error("parser stack overflow"); return 1; }
+                            let $$P_ei = $$P_sp % 256;
+                            $$P_state = ($$P_ea as! u32) - 1;
+                            $$P_states[$$P_ei] = $$P_state as! u16;
+                            $$P_vals[$$P_ei] = $$P_val;
+                            $$P_sp += 1;
+                            $$P_recovered = true;
+                            break;
+                        }
+                    }
+                    $$P_sp -= 1;
+                }
+                if $$P_recovered {
+                    continue;
+                }
+                return 1;
+            } else {
+                if $$P_token == $$U_EOF_CODE {
+                    return 1;
+                }
+                $$P_token = -1;
+                continue;
+            }
+        }
+
+        // reduction by production $$P_n
+        let $$P_ridx: u32 = $$P_n % $$U_PROD_CAP;
+        let $$P_p: u32 = $$P_prod[$$P_ridx];
+        let $$P_rhs_len: u32 = $$P_p & 255;
+        let $$P_base: u32 = $$P_sp - $$P_rhs_len - 1;
+        var $$P_set_val = false;
+        if ($$P_p & 0x1000000) != 0 {
+            $$P_set_val = true;
+            let $$P_actk = $$P_act_kind[$$P_ridx];
+
+"""
+        } else {
+            """
+                let $$P_ro2: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+                if $$P_ro2 >= 0 {
+                    continue;
+                }
+                $$P_n = (0 as! u32) - ($$P_ro2 as! u32);
+            } else {
+                $$P_n = (0 as! u32) - ($$P_a as! u32);
             }
         }
 
@@ -786,8 +946,8 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if $$P_ero >= 0 {
                         let $$P_ea: i32 = $$P_dact[(($$P_ero as! u32) + ($$U_ERR_CODE as! u32)) % $$U_DACT_CAP];
                         if $$P_ea > 0 && $$P_ea != 32767 {
-                            $$P_state = ($$P_ea - 1) as! u32;
-                            $$X_CHK$$P_states.push($$P_state as! u16);
+                            $$P_state = ($$P_ea as! u32) - 1;
+                            $$P_states.push($$P_state as! u16);
                             $$P_vals.push($$P_val);
                             $$P_recovered = true;
                             break;
@@ -804,7 +964,86 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if $$P_token == $$U_EOF_CODE {
                     return 1;
                 }
-                $$P_char = -1;
+                $$P_token = -1;
+                continue;
+            }
+        }
+
+        // reduction by production $$P_n
+        let $$P_ridx: u32 = $$P_n % $$U_PROD_CAP;
+        let $$P_p: u32 = $$P_prod[$$P_ridx];
+        let $$P_rhs_len: u32 = $$P_p & 255;
+        let $$P_base: u32 = ($$P_vals.len as! u32) - $$P_rhs_len - 1;
+        assert($$P_base < $$P_states.len && $$P_base < $$P_vals.len);
+        var $$P_set_val = false;
+        if ($$P_p & 0x1000000) != 0 {
+            $$P_set_val = true;
+            let $$P_v = $$P_vals[$$P_base..];
+            let $$P_actk = $$P_act_kind[$$P_ridx];
+
+"""
+        }
+    } else if cfg.fixed_stack {
+        """
+                    continue;
+                }
+            }
+        }
+
+        // default state action
+        $$P_n = $$P_def[$$P_sidx];
+        if $$P_n <= -2 {
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            }
+            var $$P_xi: u32 = (0 as! u32) - ($$P_n as! u32) - 2;
+            loop {
+                $$P_n = $$P_exca[$$P_xi % $$U_EXCA_CAP];
+                if $$P_n < 0 || $$P_n == $$P_token {
+                    break;
+                }
+                $$P_xi += 2;
+            }
+            $$P_n = $$P_exca[($$P_xi + 1) % $$U_EXCA_CAP];
+            if $$P_n < 0 {
+                return 0;
+            }
+        }
+
+        if $$P_n == 0 {
+            // syntax error and error recovery
+            if $$P_errflag == 0 {
+                lex.error($$P_error_message($$P_state as! i32, $$P_token));
+            }
+            if $$P_errflag < 3 {
+                $$P_errflag = 3;
+                var $$P_recovered = false;
+                while $$P_sp > 0 {
+                    let $$P_top_s: u32 = $$P_states[($$P_sp - 1) % 256];
+                    let $$P_en: i32 = $$P_pact[$$P_top_s % $$U_STATE_CAP] + $$U_ERR_CODE;
+                    if $$P_en >= 0 && $$P_en < $$U_LAST {
+                        let $$P_es: u32 = ($$P_act[$$P_en % $$U_ACT_CAP] as! u32);
+                        if $$P_chk[$$P_es % $$U_STATE_CAP] == ($$U_ERR_CODE as! u32) {
+                            if $$P_sp >= 256 { lex.error("parser stack overflow"); return 1; }
+                            let $$P_ei = $$P_sp % 256;
+                            $$P_state = $$P_es;
+                            $$P_states[$$P_ei] = $$P_state as! u16;
+                            $$P_vals[$$P_ei] = $$P_val;
+                            $$P_sp += 1;
+                            $$P_recovered = true;
+                            break;
+                        }
+                    }
+                    $$P_sp -= 1;
+                }
+                if $$P_recovered {
+                    continue;
+                }
+                return 1;
+            } else {
+                if $$P_token == $$U_EOF_CODE {
+                    return 1;
+                }
                 $$P_token = -1;
                 continue;
             }
@@ -814,12 +1053,10 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         let $$P_ridx: u32 = ($$P_n as! u32) % $$U_PROD_CAP;
         let $$P_p: u32 = $$P_prod[$$P_ridx];
         let $$P_rhs_len: u32 = $$P_p & 255;
-        let $$P_base: u32 = ($$P_vals.len as! u32) - $$P_rhs_len - 1;
-        assert($$P_base < $$P_states.len && $$P_base < $$P_vals.len);
+        let $$P_base: u32 = $$P_sp - $$P_rhs_len - 1;
         var $$P_set_val = false;
         if ($$P_p & 0x1000000) != 0 {
             $$P_set_val = true;
-            let $$P_v = $$P_vals[$$P_base..];
             let $$P_actk = $$P_act_kind[$$P_ridx];
 
 """
@@ -833,10 +1070,10 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
         // default state action
         $$P_n = $$P_def[$$P_sidx];
         if $$P_n <= -2 {
-            if $$P_char < 0 {
-                $$P_char, $$P_token, $$P_lval = $$P_lex1($$X_ARG);
+            if $$P_token < 0 {
+                $$P_token, $$P_lval = $$P_lex1($$X_ARG);
             }
-            var $$P_xi: u32 = ((-$$P_n - 2) as! u32);
+            var $$P_xi: u32 = (0 as! u32) - ($$P_n as! u32) - 2;
             loop {
                 $$P_n = $$P_exca[$$P_xi % $$U_EXCA_CAP];
                 if $$P_n < 0 || $$P_n == $$P_token {
@@ -865,7 +1102,7 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                         let $$P_es: u32 = ($$P_act[$$P_en % $$U_ACT_CAP] as! u32);
                         if $$P_chk[$$P_es % $$U_STATE_CAP] == ($$U_ERR_CODE as! u32) {
                             $$P_state = $$P_es;
-                            $$X_CHK$$P_states.push($$P_state as! u16);
+                            $$P_states.push($$P_state as! u16);
                             $$P_vals.push($$P_val);
                             $$P_recovered = true;
                             break;
@@ -882,7 +1119,6 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if $$P_token == $$U_EOF_CODE {
                     return 1;
                 }
-                $$P_char = -1;
                 $$P_token = -1;
                 continue;
             }
@@ -904,7 +1140,46 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     };
 
     let part2 = if a.use_direct {
-        """
+        if cfg.fixed_stack {
+            """
+        } else if $$P_rhs_len == 0 {
+            $$P_val = $$TSym.Empty;
+            $$P_set_val = true;
+        }
+
+        // Direct 1-load goto + register-resident unit-chain collapse (both LR(0) and lookahead!)
+        let $$P_lhs: u32 = ($$P_p >> 8) & 65535;
+        let $$P_base_s: u32 = $$P_states[$$P_base % 256];
+        let $$P_gr: u32 = $$P_dgoto_row[$$P_base_s % $$U_STATE_CAP];
+        $$P_state = $$P_dgoto[($$P_gr + $$P_lhs) % $$U_DGOTO_CAP];
+        loop {
+            let $$P_ul: u32 = $$P_unit_lhs[$$P_state % $$U_STATE_CAP];
+            if $$P_ul != 0 {
+                $$P_state = $$P_dgoto[($$P_gr + $$P_ul) % $$U_DGOTO_CAP];
+                continue;
+            }
+            if $$P_token < 0 { break; }
+            let $$P_nro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
+            if $$P_nro < 0 { break; }
+            let $$P_na: i32 = $$P_dact[(($$P_nro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
+            if $$P_na >= 0 { break; }
+            let $$P_np: u32 = $$P_prod[((0 as! u32) - ($$P_na as! u32)) % $$U_PROD_CAP];
+            if ($$P_np & 0x10000FF) != 1 { break; }
+            $$P_state = $$P_dgoto[($$P_gr + (($$P_np >> 8) & 65535)) % $$U_DGOTO_CAP];
+        }
+        let $$P_top: u32 = $$P_base + 1;
+        if $$P_top >= 256 { lex.error("parser stack overflow"); return 1; }
+        let $$P_ti = $$P_top % 256;
+        $$P_states[$$P_ti] = $$P_state as! u16;
+        if $$P_set_val {
+            $$P_vals[$$P_ti] = $$P_val;
+        }
+        $$P_sp = $$P_top + 1;
+    }
+}
+"""
+        } else {
+            """
         } else if $$P_rhs_len == 0 {
             $$P_val = $$TSym.Empty;
             $$P_set_val = true;
@@ -921,17 +1196,17 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 $$P_state = $$P_dgoto[($$P_gr + $$P_ul) % $$U_DGOTO_CAP];
                 continue;
             }
-            if $$P_char < 0 { break; }
+            if $$P_token < 0 { break; }
             let $$P_nro: i32 = $$P_act_row[$$P_state % $$U_STATE_CAP];
             if $$P_nro < 0 { break; }
             let $$P_na: i32 = $$P_dact[(($$P_nro as! u32) + ($$P_token as! u32)) % $$U_DACT_CAP];
             if $$P_na >= 0 { break; }
-            let $$P_np: u32 = $$P_prod[((-$$P_na) as! u32) % $$U_PROD_CAP];
+            let $$P_np: u32 = $$P_prod[((0 as! u32) - ($$P_na as! u32)) % $$U_PROD_CAP];
             if ($$P_np & 0x10000FF) != 1 { break; }
             $$P_state = $$P_dgoto[($$P_gr + (($$P_np >> 8) & 65535)) % $$U_DGOTO_CAP];
         }
         if $$P_rhs_len == 0 {
-            $$X_CHK$$P_states.push($$P_state as! u16);
+            $$P_states.push($$P_state as! u16);
             $$P_vals.push($$P_val);
         } else {
             let $$P_top: u32 = $$P_base + 1;
@@ -944,6 +1219,52 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 $$X_POP
             }
         }
+    }
+}
+"""
+        }
+    } else if cfg.fixed_stack {
+        """
+        } else if $$P_rhs_len == 0 {
+            $$P_val = $$TSym.Empty;
+            $$P_set_val = true;
+        }
+
+        // consult goto table (check-free .rodata loads + cursor stack)
+        let $$P_lhs: u32 = ($$P_p >> 8) & 65535;
+        let $$P_base_s: u32 = $$P_states[$$P_base % 256];
+        let $$P_g: u32 = ($$P_pgo[$$P_lhs % $$U_PGO_CAP] as! u32);
+        let $$P_j: u32 = $$P_g + $$P_base_s + 1;
+        if $$P_j >= $$U_LAST {
+            $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
+        } else {
+            $$P_state = ($$P_act[$$P_j % $$U_ACT_CAP] as! u32);
+            if $$P_chk[$$P_state % $$U_STATE_CAP] != (0x8000 | $$P_lhs) {
+                $$P_state = ($$P_act[$$P_g % $$U_ACT_CAP] as! u32);
+            }
+        }
+        loop {
+            let $$P_ul: u32 = $$P_unit_lhs[$$P_state % $$U_STATE_CAP];
+            if $$P_ul == 0 { break; }
+            let $$P_ug: u32 = ($$P_pgo[$$P_ul % $$U_PGO_CAP] as! u32);
+            let $$P_uj: u32 = $$P_ug + $$P_base_s + 1;
+            if $$P_uj >= $$U_LAST {
+                $$P_state = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+            } else {
+                $$P_state = ($$P_act[$$P_uj % $$U_ACT_CAP] as! u32);
+                if $$P_chk[$$P_state % $$U_STATE_CAP] != (0x8000 | $$P_ul) {
+                    $$P_state = ($$P_act[$$P_ug % $$U_ACT_CAP] as! u32);
+                }
+            }
+        }
+        let $$P_top: u32 = $$P_base + 1;
+        if $$P_top >= 256 { lex.error("parser stack overflow"); return 1; }
+        let $$P_ti = $$P_top % 256;
+        $$P_states[$$P_ti] = $$P_state as! u16;
+        if $$P_set_val {
+            $$P_vals[$$P_ti] = $$P_val;
+        }
+        $$P_sp = $$P_top + 1;
     }
 }
 """
@@ -982,7 +1303,7 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
             }
         }
         if $$P_rhs_len == 0 {
-            $$X_CHK$$P_states.push($$P_state as! u16);
+            $$P_states.push($$P_state as! u16);
             $$P_vals.push($$P_val);
         } else {
             let $$P_top: u32 = $$P_base + 1;
@@ -1010,7 +1331,31 @@ fn $$P_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     emit_template(g, cfg, outs.out, part1_shift);
     outs.out.append("                    ");
     cfg.emit_prefix(outs.out);
-    if g.has_ref_union {
+    if cfg.fixed_stack {
+        outs.out.append("_vals[");
+        cfg.emit_prefix(outs.out);
+        outs.out.append("_si] = ");
+        if g.has_ref_union {
+            outs.out.append("match ");
+            cfg.emit_prefix(outs.out);
+            outs.out.append("_lval {\n                        Empty => ");
+            cfg.emit_sym_type(outs.out);
+            outs.out.append(".Empty,\n");
+            for idx in 0..g.tok_variants.len {
+                let vname = pool.get(g.tok_variants[idx]);
+                let vbody = pool.get(g.tok_bodies[idx]);
+                format(outs.out, "                        ", vname, " v => ");
+                cfg.emit_sym_type(outs.out);
+                format(outs.out, ".", vname, " { ");
+                emit_tok_to_sym_fields(outs.out, vbody);
+                outs.out.append(" },\n");
+            }
+            outs.out.append("                    };");
+        } else {
+            cfg.emit_prefix(outs.out);
+            outs.out.append("_lval;");
+        }
+    } else if g.has_ref_union {
         outs.out.append("_vals.push(match ");
         cfg.emit_prefix(outs.out);
         outs.out.append("_lval {\n                        Empty => ");
@@ -1132,7 +1477,10 @@ fn emit_other_tables(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&, o
     for i in 0..max1 + 1 {
         if tok1[i] == 0 { tok1[i] = YYLEXUNK; }
     }
-    emit_int_table(cfg, outs.out, "tok1", tok1[..max1 + 1], 10);
+    let tok1_p2 = emit_pow2_table(cfg, outs.out, "tok1", tok1[..max1 + 1], 10, YYLEXUNK);
+    outs.out.append("let ");
+    cfg.emit_upper_prefix(outs.out);
+    format(outs.out, "_TOK1_CAP = ", tok1_p2, ";\n");
 
     // tok2: PRIVATE..PRIVATE+255 token map
     var tok2: i32[256] = [0; 256];
@@ -1148,7 +1496,10 @@ fn emit_other_tables(a: Automaton&, pool: StrPool&, g: Grammar&, cfg: Config&, o
             if v > max2 { max2 = v; }
         }
     }
-    emit_int_table(cfg, outs.out, "tok2", tok2[..max2 + 1], 10);
+    let tok2_p2 = emit_pow2_table(cfg, outs.out, "tok2", tok2[..max2 + 1], 10, 0);
+    outs.out.append("let ");
+    cfg.emit_upper_prefix(outs.out);
+    format(outs.out, "_TOK2_CAP = ", tok2_p2, ";\n");
 
     // tok3: sparse fallback map for everything else
     outs.out.push('\n');

@@ -76,7 +76,7 @@ run_contrib lua      lua  lua
 run_contrib c        c    c
 run_contrib pgsql    pg   pg
 run_contrib graphviz gv   graphviz
-run_contrib goose    gs   goose
+run_contrib goose    gs   goose    -fixed-stack
 
 echo "==> Testing all 11 contrib packages imported together"
 "$GOOSE" check contrib/test_packages.goose

@@ -126,12 +126,12 @@ enum J5Tok {
     Span { start: u32, len: u32 },
 }
 
-let NULL_T = 57346;
-let TRUE_T = 57347;
-let FALSE_T = 57348;
-let NUM_T = 57349;
-let STR_T = 57350;
-let IDENT_T = 57351;
+const NULL_T = 57346;
+const TRUE_T = 57347;
+const FALSE_T = 57348;
+const NUM_T = 57349;
+const STR_T = 57350;
+const IDENT_T = 57351;
 
 const j5_toknames: const u8[:][15] = [
     "$end",
@@ -466,26 +466,22 @@ const j5_dact: i16[256] = [
 ];
 
 const j5_dgoto_row: u8[64] = [
-    0, 6, 6, 6, 6, 6, 6, 6, 12, 18,
-    6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-    6, 6, 24, 30, 6, 36, 6, 6, 6, 6,
-    6, 42, 6, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 3, 5, 0, 7, 0, 0, 0, 0,
+    0, 8, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0,
 ];
 
-const j5_dgoto: u8[64] = [
-    0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 12, 11, 0, 0, 0, 20, 0, 0, 19,
-    0, 0, 0, 27, 0, 0, 0, 0, 28, 0, 0, 0,
-    0, 0, 30, 0, 0, 0, 0, 0, 32, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+const j5_dgoto: u8[16] = [
+    0, 1, 2, 12, 11, 20, 27, 28, 19, 30, 32, 0,
     0, 0, 0, 0,
 ];
 let J5_STATE_CAP = 64;
 let J5_DACT_CAP = 256;
-let J5_DGOTO_CAP = 64;
+let J5_DGOTO_CAP = 16;
 
 const j5_prod: u32[32] = [
     0, 16777473, 16777729, 16777729, 16777729, 16777729, 16777729, 16777730,
@@ -528,7 +524,7 @@ const j5_act_kind: J5Act[32] = [
     J5Act.None, J5Act.None, J5Act.None, J5Act.None, J5Act.None, J5Act.None, J5Act.None, J5Act.None,
 ];
 
-const j5_tok1: i8[126] = [
+const j5_tok1: i8[128] = [
     1, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
@@ -541,12 +537,14 @@ const j5_tok1: i8[126] = [
     3, 13, 3, 14, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 10, 3, 11,
+    3, 3, 3, 10, 3, 11, 3, 3,
 ];
+let J5_TOK1_CAP = 128;
 
 const j5_tok2: i8[8] = [
     2, 3, 4, 5, 6, 7, 8, 9,
 ];
+let J5_TOK2_CAP = 8;
 
 
 const j5_tok3: i8[1] = [
@@ -625,14 +623,15 @@ fn j5_error_message(state: i32, lookahead: i32) -> u8[>..] {
     }
     return res;
 }
-inline fn j5_lex1<L>(lex: L&) -> i32, i32, J5Tok {
+inline fn j5_lex1<L>(lex: L&) -> i32, J5Tok {
     let ch, lval = lex.lex();
     var tok: i32 = 0;
-    if ch >= J5_PRIVATE && ch < J5_PRIVATE + j5_tok2.len {
-        tok = j5_tok2[ch - J5_PRIVATE];
-    } else if ch > 0 && ch < j5_tok1.len {
-        tok = j5_tok1[ch];
-    } else if ch <= 0 {
+    let u: u32 = (ch as! u32) - (J5_PRIVATE as! u32);
+    if u < j5_tok2.len {
+        tok = j5_tok2[u % J5_TOK2_CAP];
+    } else if (ch as! u32) < j5_tok1.len {
+        tok = j5_tok1[(ch as! u32) % J5_TOK1_CAP];
+    } else if ch < 0 {
         tok = j5_tok1[0];
     } else if j5_tok3.len > 1 {
         var i: u32 = 0;
@@ -652,7 +651,7 @@ inline fn j5_lex1<L>(lex: L&) -> i32, i32, J5Tok {
     const if J5_DEBUG {
         print("lex ", j5_tokname(tok), "(", ch, ")");
     }
-    return ch, tok, lval;
+    return tok, lval;
 }
 
 fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
@@ -661,30 +660,28 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
     var j5_val: J5Sym = J5Sym.Empty;
     var j5_lval: J5Tok = J5Tok.Empty;
     var j5_state: u32 = 0;
-    var j5_char: i32 = -1;
     var j5_token: i32 = -1;
-    var j5_errflag: i32 = 0;     if false { j5_vals.push(J5Sym.Node { r: ctx.nodes.push(J5Node.Null) }); } 
+    var j5_errflag: u32 = 0;
     j5_states.push(0);
-    j5_vals.push(J5Sym.Empty);
+    j5_vals.push(J5Sym.Empty);     if false { j5_vals.push(J5Sym.Node { r: ctx.nodes.push(J5Node.Null) }); } 
 
     loop {
         // Direct 1-load action lookup (no comb pact/act/chk/def/exca)
         let j5_ro: i32 = j5_act_row[j5_state % J5_STATE_CAP];
-        var j5_n: i32 = 0;
+        var j5_n: u32 = 0;
         if j5_ro < 0 {
-            j5_n = -j5_ro;
+            j5_n = (0 as! u32) - (j5_ro as! u32);
         } else {
-            if j5_char < 0 {
-                j5_char, j5_token, j5_lval = j5_lex1(lex);
+            if j5_token < 0 {
+                j5_token, j5_lval = j5_lex1(lex);
             }
             let j5_a: i32 = j5_dact[((j5_ro as! u32) + (j5_token as! u32)) % J5_DACT_CAP];
             if j5_a > 0 {
                 if j5_a == 32767 {
                     return 0;
                 }
-                j5_char = -1;
                 j5_token = -1;
-                var j5_ns: u32 = (j5_a - 1) as! u32;
+                var j5_ns: u32 = (j5_a as! u32) - 1;
                 let j5_ul0: u32 = j5_unit_lhs[j5_ns % J5_STATE_CAP];
                 if j5_ul0 != 0 {
                     let j5_gr: u32 = j5_dgoto_row[j5_state % J5_STATE_CAP];
@@ -706,9 +703,9 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if j5_ro2 >= 0 {
                     continue;
                 }
-                j5_n = -j5_ro2;
+                j5_n = (0 as! u32) - (j5_ro2 as! u32);
             } else {
-                j5_n = -j5_a;
+                j5_n = (0 as! u32) - (j5_a as! u32);
             }
         }
 
@@ -726,7 +723,7 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                     if j5_ero >= 0 {
                         let j5_ea: i32 = j5_dact[((j5_ero as! u32) + (J5_ERR_CODE as! u32)) % J5_DACT_CAP];
                         if j5_ea > 0 && j5_ea != 32767 {
-                            j5_state = (j5_ea - 1) as! u32;
+                            j5_state = (j5_ea as! u32) - 1;
                             j5_states.push(j5_state as! u16);
                             j5_vals.push(j5_val);
                             j5_recovered = true;
@@ -744,14 +741,13 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 if j5_token == J5_EOF_CODE {
                     return 1;
                 }
-                j5_char = -1;
                 j5_token = -1;
                 continue;
             }
         }
 
         // reduction by production j5_n
-        let j5_ridx: u32 = (j5_n as! u32) % J5_PROD_CAP;
+        let j5_ridx: u32 = j5_n % J5_PROD_CAP;
         let j5_p: u32 = j5_prod[j5_ridx];
         let j5_rhs_len: u32 = j5_p & 255;
         let j5_base: u32 = (j5_vals.len as! u32) - j5_rhs_len - 1;
@@ -764,42 +760,42 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
 
         match j5_actk {
 
-        A1 => { assert(j5_v.len > 1);
-                ctx.roots.push(j5_as_Node(j5_v[1]).r);
-                j5_val = j5_as_Node(j5_v[1]);
+        A1 => { assert(j5_v.len > 1); let j5_a1 = j5_as_Node(j5_v[1]);
+                ctx.roots.push(j5_a1.r);
+                j5_val = j5_a1;
             },
         A2 => { j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Null) }; },
         A3 => { j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Bool { v: true }) }; },
         A4 => { j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Bool { v: false }) }; },
-        A5 => { assert(j5_v.len > 1); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Num { start: j5_as_Span(j5_v[1]).start, len: j5_as_Span(j5_v[1]).len }) }; },
-        A6 => { assert(j5_v.len > 1); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Str { start: j5_as_Span(j5_v[1]).start, len: j5_as_Span(j5_v[1]).len }) }; },
+        A5 => { assert(j5_v.len > 1); let j5_a1 = j5_as_Span(j5_v[1]); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Num { start: j5_a1.start, len: j5_a1.len }) }; },
+        A6 => { assert(j5_v.len > 1); let j5_a1 = j5_as_Span(j5_v[1]); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Str { start: j5_a1.start, len: j5_a1.len }) }; },
         A7 => { j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Obj { first: null, count: 0 }) }; },
-        A8 => { assert(j5_v.len > 2); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Obj { first: j5_as_List(j5_v[2]).head, count: j5_as_List(j5_v[2]).count }) }; },
+        A8 => { assert(j5_v.len > 2); let j5_a2 = j5_as_List(j5_v[2]); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Obj { first: j5_a2.head, count: j5_a2.count }) }; },
         A9 => { j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Arr { first: null, count: 0 }) }; },
-        A10 => { assert(j5_v.len > 2); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Arr { first: j5_as_List(j5_v[2]).head, count: j5_as_List(j5_v[2]).count }) }; },
-        A11 => { assert(j5_v.len > 1); j5_val = J5Sym.Span { start: j5_as_Span(j5_v[1]).start, len: j5_as_Span(j5_v[1]).len }; },
-        A12 => { assert(j5_v.len > 3);
+        A10 => { assert(j5_v.len > 2); let j5_a2 = j5_as_List(j5_v[2]); j5_val = J5Sym.Node { r: ctx.nodes.push(J5Node.Arr { first: j5_a2.head, count: j5_a2.count }) }; },
+        A11 => { assert(j5_v.len > 1); let j5_a1 = j5_as_Span(j5_v[1]); j5_val = J5Sym.Span { start: j5_a1.start, len: j5_a1.len }; },
+        A12 => { assert(j5_v.len > 3); let j5_a1 = j5_as_Span(j5_v[1]); let j5_a3 = j5_as_Node(j5_v[3]);
                 j5_val = J5Sym.List {
-                    head: ctx.nodes.push(J5Node.Member { kstart: j5_as_Span(j5_v[1]).start, klen: j5_as_Span(j5_v[1]).len, val: j5_as_Node(j5_v[3]).r, next: null }),
+                    head: ctx.nodes.push(J5Node.Member { kstart: j5_a1.start, klen: j5_a1.len, val: j5_a3.r, next: null }),
                     count: 1,
                 };
             },
-        A13 => { assert(j5_v.len > 5);
+        A13 => { assert(j5_v.len > 5); let j5_a1 = j5_as_List(j5_v[1]); let j5_a3 = j5_as_Span(j5_v[3]); let j5_a5 = j5_as_Node(j5_v[5]);
                 j5_val = J5Sym.List {
-                    head: ctx.nodes.push(J5Node.Member { kstart: j5_as_Span(j5_v[3]).start, klen: j5_as_Span(j5_v[3]).len, val: j5_as_Node(j5_v[5]).r, next: j5_as_List(j5_v[1]).head }),
-                    count: j5_as_List(j5_v[1]).count + 1,
+                    head: ctx.nodes.push(J5Node.Member { kstart: j5_a3.start, klen: j5_a3.len, val: j5_a5.r, next: j5_a1.head }),
+                    count: j5_a1.count + 1,
                 };
             },
-        A14 => { assert(j5_v.len > 1);
+        A14 => { assert(j5_v.len > 1); let j5_a1 = j5_as_Node(j5_v[1]);
                 j5_val = J5Sym.List {
-                    head: ctx.nodes.push(J5Node.Elem { val: j5_as_Node(j5_v[1]).r, next: null }),
+                    head: ctx.nodes.push(J5Node.Elem { val: j5_a1.r, next: null }),
                     count: 1,
                 };
             },
-        A15 => { assert(j5_v.len > 3);
+        A15 => { assert(j5_v.len > 3); let j5_a1 = j5_as_List(j5_v[1]); let j5_a3 = j5_as_Node(j5_v[3]);
                 j5_val = J5Sym.List {
-                    head: ctx.nodes.push(J5Node.Elem { val: j5_as_Node(j5_v[3]).r, next: j5_as_List(j5_v[1]).head }),
-                    count: j5_as_List(j5_v[1]).count + 1,
+                    head: ctx.nodes.push(J5Node.Elem { val: j5_a3.r, next: j5_a1.head }),
+                    count: j5_a1.count + 1,
                 };
             },
         _ => {},
@@ -820,12 +816,12 @@ fn j5_parse<L, C>(lex: L&, ctx: C&) -> i32 {
                 j5_state = j5_dgoto[(j5_gr + j5_ul) % J5_DGOTO_CAP];
                 continue;
             }
-            if j5_char < 0 { break; }
+            if j5_token < 0 { break; }
             let j5_nro: i32 = j5_act_row[j5_state % J5_STATE_CAP];
             if j5_nro < 0 { break; }
             let j5_na: i32 = j5_dact[((j5_nro as! u32) + (j5_token as! u32)) % J5_DACT_CAP];
             if j5_na >= 0 { break; }
-            let j5_np: u32 = j5_prod[((-j5_na) as! u32) % J5_PROD_CAP];
+            let j5_np: u32 = j5_prod[((0 as! u32) - (j5_na as! u32)) % J5_PROD_CAP];
             if (j5_np & 0x10000FF) != 1 { break; }
             j5_state = j5_dgoto[(j5_gr + ((j5_np >> 8) & 65535)) % J5_DGOTO_CAP];
         }
